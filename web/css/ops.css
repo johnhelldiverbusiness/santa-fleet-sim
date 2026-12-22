@@ -21,6 +21,7 @@ body.reduce-motion #board-alert.alarm span { animation: none; background: var(--
 #traffic .msg.O pre::first-line { color: var(--white); }
 #traffic .wait { color: var(--yellow); }
 #auth { position: absolute; inset: 0; z-index: 90; background: #000; color: var(--lgrey); padding: 14px 16px; overflow: auto; }
+#auth:has(#auth-text:empty), #auth-text:not(:has(b)) ~ div { display: none; }
 #auth pre { white-space: pre-wrap; } #auth div { white-space: pre; } #auth b { color: var(--white); } #auth .warn { color: var(--yellow); }
 #auth input { width: 6ch; background: #000; color: var(--white); border: none; border-bottom: 1px solid var(--lgrey); outline: none; text-transform: uppercase; padding: 0; height: 15px; }
 #auth input:disabled { opacity: 1; border-color: transparent; }

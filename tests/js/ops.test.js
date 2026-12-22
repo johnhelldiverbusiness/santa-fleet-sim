@@ -4,6 +4,22 @@ import { runNight } from '../../web/js/sim/engine.js';
 import { sleighcon, boardLines, baseLines, buildTraffic, messageLines, checklist, authCodes, dtg, WIDTH } from '../../web/js/ops.js';
 import { nodeInputs, scenario, withLayers } from './node_inputs.js';
 
+import { realTime } from '../../web/js/timewindow.js';
+
+describe('Christmas in real time', () => {
+  const U = Date.parse, base = U('2026-12-24T00:00Z'), t0 = U('2026-12-24T06:00Z'), t1 = U('2026-12-25T17:30Z'), at = (s, day = '12-24') => realTime(U(s), base, t0, t1, day);
+  it('follows the real clock through the night, in any year', () => {
+    expect(at('2026-12-25T01:22:07Z', '12-25')).toBe(U('2026-12-25T01:22:07Z')); expect(at('2031-12-24T21:00Z')).toBe(U('2026-12-24T21:00Z'));
+  });
+  it('noon and midnight on Christmas Eve in New York are 17:00 and 05:00 Zulu', () => {
+    expect(at('2026-12-24T12:00:00-05:00')).toBe(U('2026-12-24T17:00Z')); expect(at('2026-12-24T00:00:00-05:00')).toBe(U('2026-12-24T05:00Z')); expect(at('2026-12-25T00:00:00-05:00', '12-25')).toBe(U('2026-12-25T05:00Z'));
+  });
+  it('covers 24 and 25 December where the viewer is, from Kiritimati to Baker Island, and nothing else', () => {
+    expect(at('2026-12-23T10:01Z', '12-24')).toBe(U('2026-12-23T10:01Z')); expect(at('2026-12-24T10:01Z', '12-25')).not.toBe(null); expect(at('2026-12-26T11:59Z', '12-25')).toBe(U('2026-12-26T11:59Z'));
+    for (const [s, d] of [['2026-12-24T04:59Z', '12-23'], ['2026-12-25T18:00Z', '12-26'], ['2026-12-26T12:00Z', '12-26'], ['2026-07-04T12:00Z', '7-4'], ['2027-01-01T00:00Z', '1-1']]) expect(at(s, d), s).toBe(null);
+  });
+});
+
 let E, S, inp;
 beforeAll(async () => { inp = await nodeInputs(); S = withLayers(scenario(), 'all'); E = runNight(S, inp); }, 60000);
 

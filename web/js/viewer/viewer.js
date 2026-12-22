@@ -9,6 +9,7 @@ import { toWire, TYPES, buildAircraft, buildPerson, buildElf, buildReindeer, bui
 import { tasFromMach } from '../atmos.js';
 import { jetModel } from '../sim/physics.js';
 import { fmtBig } from '../units.js';
+import { getJSON } from '../net.js';
 
 const $ = (id) => document.getElementById(id);
 const v = (o) => o.value;
@@ -37,7 +38,7 @@ async function main() {
   const pref = (k) => localStorage.getItem(`osn.${k}`);
   document.body.classList.toggle('glow', pref('glow') !== '0');
   document.body.classList.toggle('reduce-motion', pref('calm') === '1');
-  sc = await (await fetch('../scenario.json')).json();
+  sc = await getJSON('../scenario.json');
   applyUrlRealism();
   initScene();
   buildApron();

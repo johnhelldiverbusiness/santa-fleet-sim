@@ -21,7 +21,8 @@ import { callSign, zulu, fmt } from './feed.js';
 import { LAYER_NAMES } from './sim/engine.js';
 import { PSF } from './sim/physics.js';
 import { fmtBig } from './units.js';
-import { fmtOffset, hhmmToMin, localClock } from './timewindow.js';
+import { fmtOffset, hhmmToMin, localClock, realTime } from './timewindow.js';
+import { getJSON, getBuffer } from './net.js';
 
 // Five steps, dark to light, for amounts on the map: flat palette colours, so no dithering is needed.
 const LEVELS = COLOR ? ['#0000aa', '#5555ff', '#00aaaa', '#55ffff', '#ffffff'] : ['#555555', '#aaaaaa', '#ffffff'];
@@ -52,6 +53,7 @@ async function main() {
   initScreen(); keepCP437(document.body);
   setMonitor(new URLSearchParams(location.search).get('monitor') || localStorage.getItem('osn.monitor') || 'ega');
   booting = startBoot({ mode: new URLSearchParams(location.search).get('boot') });
+  if (booting.gate) { $('auth-text').textContent = 'TOP SECRET\n\nLOADING'; gate(true); }
   const num = (x) => Number(x).toLocaleString('en-US');
   const FACT = { records: (d) => `${num(d.meta.count)} RECORDS  ${d.meta.zones.length - 1} TIME ZONES`, routes: ([a, b]) => `${num(a.cols.lat.length)} DELIVERY POINTS  ${num(b.cols.lat.length)} RELEASE LANE POINTS`,
     engine: (r) => `${r.sectors.length} SECTORS  ${r.totals.jets_scheduled} JETS  ${r.totals.tankers + (r.logistics?.supply.support_tankers || 0)} TANKERS  ${r.bases.length} BASES` };
@@ -66,8 +68,8 @@ async function main() {
     globe, sc, data,
     fleet: () => fleetLayer, support: () => supportLayer, routes: () => routes, E: () => E,
     select: (s) => { selected = s; lastPick = null; showSelected(); }, selected: () => selected,
-    simMin: () => simMin(), setSimMin: (m) => { simMs = Math.min(t1, Math.max(t0, Date.parse(data.meta.time_base_utc) + m * 60e3)); tick(); },
-    playing: () => playing,
+    simMin: () => simMin(), setSimMin: (m) => { live = false; simMs = Math.min(t1, Math.max(t0, Date.parse(data.meta.time_base_utc) + m * 60e3)); tick(); },
+    playing: () => playing, live: () => live,
   });
   buildPages();
   applyResult(await step('engine', engine('run', sc)));
@@ -76,7 +78,9 @@ async function main() {
   recompute();
   tick();
   $('loading').remove();
-  if (booting.full) { setPlaying(false); const run = new URLSearchParams(location.search).get('play') !== '0'; booting.finished.then(() => authorize(run)); }
+  const run = new URLSearchParams(location.search).get('play') !== '0';
+  if (booting.gate) booting.finished.then(() => authorize(run)); // nothing of the program shows until both codes are in
+  else if (liveWanted) goLive();
   document.querySelectorAll('select').forEach(cycler);
   $('s-mult').addEventListener('input', () => {
     sc.households.santa_visit_share_global_multiplier.value = Number($('s-mult').value);
@@ -123,8 +127,8 @@ let globe, heatCanvas, tzGrid, t0, t1, simMs, playing = true, speed, lastFrame =
 
 async function initGlobe() {
   const [tzMeta, tzBuf] = await Promise.all([
-    fetch('./data/tz_grid.json').then((r) => r.json()),
-    fetch('./data/tz_grid.bin').then((r) => r.arrayBuffer()),
+    getJSON('./data/tz_grid.json'),
+    getBuffer('./data/tz_grid.bin'),
   ]);
   tzGrid = { ...tzMeta, data: new Int16Array(tzBuf) };
   heatCanvas = document.createElement('canvas');
@@ -141,11 +145,13 @@ async function initGlobe() {
 
   const slider = $('t-slider');
   slider.min = 0; slider.max = Math.round((t1 - t0) / 60e3); slider.value = 0;
-  slider.addEventListener('input', () => { simMs = t0 + Number(slider.value) * 60e3; tick(); });
+  slider.addEventListener('input', () => { live = false; simMs = t0 + Number(slider.value) * 60e3; tick(); });
   $('play').addEventListener('click', () => setPlaying(!playing));
   // URL options: ?t=2026-12-24T23:00Z  &play=0  &speed=100  &layers=heat,band
   const q = new URLSearchParams(location.search);
   if (q.get('t')) { const v = Date.parse(q.get('t')); if (v) simMs = Math.min(t1, Math.max(t0, v)); }
+  liveWanted = !q.get('t') && !q.get('speed') && q.get('play') !== '0';
+  if (liveWanted && liveNow() !== null) followReal(liveNow());
   if (q.get('speed')) speed = Number(q.get('speed')) || speed;
   if (q.get('layers')) {
     const on = new Set(q.get('layers').split(','));
@@ -171,7 +177,8 @@ async function initGlobe() {
   });
   globe.onFrame((now) => {
     if (lastFrame !== null && playing) {
-      simMs += (now - lastFrame) * speed;
+      const real = live ? liveNow() : null; if (real === null) live = false;
+      if (live) followReal(real); else simMs += (now - lastFrame) * speed;
       if (simMs >= t1) { simMs = t1; setPlaying(false); }
       tick();
     }
@@ -181,16 +188,35 @@ async function initGlobe() {
     const hit = fleetLayer.pick(p.clientX, p.clientY, simMin()) || supportLayer?.pick(p.clientX, p.clientY);
     if (hit) { selected = hit; lastPick = null; showSelected(); } else { selected = null; showCell({ ...p }); }
   });
-  setPlaying(q.get('play') !== '0' && !booting.full); // the clock waits for the launch authorization
+  setPlaying(q.get('play') !== '0' && !booting.gate); // the clock waits for the launch authorization
   if (q.get('lat')) globe.flyTo(Number(q.get('lat')), Number(q.get('lon') || 0), Number(q.get('dist') || 3.2));
 }
 
-function setSpeed(v) { speed = v; $('speeds').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v))); }
+// ---- 24-25 December: the clock follows the real one, until someone moves, stops or speeds it up. LIVE goes back to it.
+// ?now=2026-12-25T01:00Z pretends that the page was opened at that moment.
+let live = false, liveWanted = false;
+const nowShift = (() => { const v = Date.parse(new URLSearchParams(location.search).get('now')); return v ? v - Date.now() : 0; })();
+function liveNow() {
+  const d = new Date(Date.now() + nowShift), base = Date.parse(data.meta.time_base_utc);
+  return realTime(+d, base, t0, t1, `${d.getMonth() + 1}-${d.getDate()}`);
+}
+function followReal(ms) {
+  if (ms >= t1) { t1 = Date.parse(data.meta.time_base_utc) + 60 * 3600e3; $('t-slider').max = Math.round((t1 - t0) / 60e3); } // to the end of 25 December everywhere
+  if (ms < t0) { t0 = Date.parse(data.meta.time_base_utc) - 14 * 3600e3; $('t-slider').max = Math.round((t1 - t0) / 60e3); } // 24 December starts first in Kiritimati
+  simMs = ms;
+}
+function goLive() {
+  const ms = liveNow(); if (ms === null) return false;
+  followReal(ms); setSpeed(1); setPlaying(true); live = true; tick(); return true;
+}
+function setSpeed(v) { if (v !== 1) live = false; speed = v; $('speeds').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v))); }
 function setPlaying(on) {
+  if (!on) live = false;
   if (on && simMs >= t1) simMs = t0;
   playing = on;
   $('play').textContent = on ? '║' : '►'; // code page 437 glyphs
   $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
+  if (hud && data) hud.clockOnly(simMin()); // LIVE goes away at once
 }
 
 let lastPanel = 0;
@@ -1202,26 +1228,37 @@ function renderTraffic(force = false) {
   if (!force && key === trafficKey) return; trafficKey = key;
   $('traffic').innerHTML = M.slice(-40).reverse().map((m) => `<div class="msg ${m.prec}"><pre>${messageLines(m, E.time_base_utc).join('\n')}</pre>${!m.ack ? '' : acked.has(m.key) ? '<div>ACKNOWLEDGED</div>' : `<div class="wait">AWAITING ACKNOWLEDGEMENT <button data-ack="${m.key}">Acknowledge</button></div>`}</div>`).join('') || '<p>NO MESSAGES YET.</p>';
 }
-// two codes from tonight's card, one for each officer; the clock is held until both are right (Esc: look around, still held)
+// two codes from tonight's card, one for each officer. There is no way round it: until both are right the clock is held
+// and the rest of the page is covered and inert. On Christmas the clock then picks up the real time.
+function gate(on) {
+  $('auth').hidden = !on;
+  for (const el of document.body.children) if (!['auth', 'boot'].includes(el.id)) el.inert = on;
+}
+addEventListener('keydown', (e) => {
+  if ($('auth').hidden || !$('boot').hidden || e.metaKey || e.ctrlKey || e.altKey || $('auth').contains(e.target)) return;
+  e.preventDefault(); e.stopImmediatePropagation(); (['auth-a', 'auth-b'].map($).find((x) => !x.disabled))?.focus();
+}, true);
 function authorize(start = true) {
   const el = $('auth'), a = $('auth-a'), b = $('auth-b'), msg = $('auth-msg'), codes = authCodes(E), rows = checklist(E);
-  setPlaying(false); el.hidden = false; a.value = b.value = ''; a.disabled = false; b.disabled = true;
-  $('auth-text').innerHTML = `<b>TOP SECRET</b>\n\n<b>LAUNCH AUTHORIZATION</b>\n\nTIME ............... ${dtg(E.time_base_utc, simMin())}\n${rows.map((r) => (r.ok ? r.text : `<span class="warn">${r.text}</span>`)).join('\n')}\n\nTWO PERSONS REQUIRED. ENTER THE CODES FROM THE AUTHENTICATION CARD.\n\nCARD   A <b>${codes[0]}</b>   B <b>${codes[1]}</b>\n\n`;
+  setPlaying(false); gate(true); a.value = b.value = ''; a.disabled = false; b.disabled = true;
+  $('auth-text').innerHTML = `<b>TOP SECRET</b>\n\n<b>LAUNCH AUTHORIZATION</b>\n\nTIME ............... <span id="auth-time"></span>\n${rows.map((r) => (r.ok ? r.text : `<span class="warn">${r.text}</span>`)).join('\n')}\n\nTWO PERSONS REQUIRED. ENTER THE CODES FROM THE AUTHENTICATION CARD.\n\nCARD   A <b>${codes[0]}</b>   B <b>${codes[1]}</b>\n\n`;
   msg.textContent = '\n'; a.focus();
-  const close = () => { el.hidden = true; el.onsubmit = el.onkeydown = null; document.activeElement?.blur(); };
+  const real = () => (liveWanted ? liveNow() : null), clock = () => { const r = real(); if (r !== null) { followReal(r); tick(); } $('auth-time').textContent = zulu(E.time_base_utc, simMin(), { seconds: r !== null }); };
+  clock(); const timer = setInterval(clock, 1000);
+  const close = () => { clearInterval(timer); gate(false); el.onsubmit = el.onkeydown = null; document.activeElement?.blur(); };
   const check = () => {
     const box = a.disabled ? b : a, want = codes[a.disabled ? 1 : 0];
     if (box.disabled) return;
     if (box.value.trim().toUpperCase() !== want) { msg.textContent = '\nCODE NOT VALID. ENTER IT AGAIN.'; box.select(); return; }
     box.disabled = true;
     if (box === a) { msg.textContent = '\nCODE A VALID.'; b.disabled = false; b.focus(); return; }
-    authorizedAt = simMin(); traffic = null;
-    msg.textContent = `\nCODE B VALID. LAUNCH AUTHORIZED ${dtg(E.time_base_utc, authorizedAt)}.`;
-    setTimeout(() => { close(); if (start) setPlaying(true); }, 1200);
+    // with the jets already up (Christmas, opened late) there is no launch left to order, so no message goes out
+    if (simMin() < Math.min(...E.sectors.map((s) => s.t_depart))) { authorizedAt = simMin(); traffic = null; }
+    msg.textContent = `\nCODE B VALID. AUTHORIZED ${dtg(E.time_base_utc, simMin())}.`;
+    setTimeout(() => { close(); if (start && !(liveWanted && goLive())) setPlaying(true); }, 1200);
   };
   el.onsubmit = (e) => { e.preventDefault(); check(); };
-  el.onkeydown = (e) => { e.stopPropagation(); if (/^F\d+$/.test(e.key)) e.preventDefault(); if (e.key === 'Escape') { e.preventDefault(); close(); } };
-  $('auth-hold').onclick = close;
+  el.onkeydown = (e) => { e.stopPropagation(); if (/^F\d+$/.test(e.key)) e.preventDefault(); };
 }
 
 // ---------------- F8: the Santa tracker
@@ -1229,7 +1266,7 @@ let places = null, found = [], tracked = null;
 async function searchTown(text) {
   const ll = text.trim().match(/^(-?\d+(?:\.\d+)?)[ ,]+(-?\d+(?:\.\d+)?)$/);
   if (ll && Math.abs(ll[1]) <= 90 && Math.abs(ll[2]) <= 180) { found = []; $('tr-list').innerHTML = ''; return track({ name: fmt.latlon(+ll[1], +ll[2]), region: '', country: '', lat: +ll[1], lon: +ll[2], pop: 0 }); }
-  places ??= (await (await fetch('./data/places.json')).json()).places;
+  places ??= (await getJSON('./data/places.json')).places;
   found = findPlaces(places, text);
   $('tr-list').innerHTML = found.length > 1 ? found.map((p, k) => `<li data-k="${k}" tabindex="0">${placeName(p)}</li>`).join('') : '';
   if (!found.length) { tracked = null; $('tr-card').textContent = ''; $('tr-list').innerHTML = '<li class="lvl-caution">Not on the list. Try a bigger town nearby, or its latitude and longitude.</li>'; return null; }
@@ -1288,8 +1325,9 @@ const cmdApi = {
     const opts = [-1, 0, 1, 2].map((d) => d * 1440 + min).filter((t) => t >= lo && t <= hi && (day == null || Math.floor(t / 1440) + 24 === day));
     if (!opts.length) return `Outside the night (${utcLabel(lo)} to ${utcLabel(hi)})`;
     const t = opts.reduce((a, b) => (Math.abs(b - simMin()) < Math.abs(a - simMin()) ? b : a));
-    simMs = Date.parse(data.meta.time_base_utc) + t * 60e3; tick(); return `Time is ${zulu(E.time_base_utc, t)}`;
+    live = false; simMs = Date.parse(data.meta.time_base_utc) + t * 60e3; tick(); return `Time is ${zulu(E.time_base_utc, t)}`;
   },
+  live() { return goLive() ? `REAL TIME, ${zulu(E.time_base_utc, simMin(), { seconds: true })}` : 'REAL TIME RUNS ON 24 AND 25 DEC'; },
   play() { setPlaying(true); return 'Running'; }, pause() { setPlaying(false); return 'Stopped'; }, speed({ n }) { setSpeed(n); return `Speed ${n}x`; },
   cam({ mode }) { setPage(1); hud.setCam(mode); return `Camera ${mode}`; },
   async track({ town }) { const r = await searchTown(town); if (!r) return `${town}: not on the town list`; setPage(8); return r.t == null ? `${placeName(r.place)}: missed tonight` : `${placeName(r.place)}: ${zulu(E.time_base_utc, r.t)}, ${r.who}`; },

@@ -2,7 +2,7 @@
 // page and the tests share the same commands. Only things the simulation or the page can really do are here.
 export const HELP = [
   ['GOTO SLEIGH 214', 'fly to an aircraft, base or town'], ['STATUS FOB-GRL-1', 'details of an aircraft or base'],
-  ['TIME 23:00Z', 'set the clock (add 24 or 25 for the day)'], ['PLAY / PAUSE', 'run or stop the clock'], ['SPEED 1000', '1, 10, 100, 1000 or 10000 times'],
+  ['TIME 23:00Z', 'set the clock (add 24 or 25 for the day)'], ['PLAY / PAUSE', 'run or stop the clock'], ['LIVE', 'follow the real clock (24 and 25 December)'], ['SPEED 1000', '1, 10, 100, 1000 or 10000 times'],
   ['TRACK LISBON', 'delivery time at a town'], ['SHOW / HIDE JETS', 'map layers (LAYERS lists them)'], ['CAM ORBIT', 'FREE, ORBIT, FOLLOW or REFUEL'],
   ['CLOSE FOB-MEX-1 6', 'order: close a base for 6 hours'], ['STORM FOB-MEX-1 6', 'order: close it for weather'], ['RECALL SLEIGH 214', 'order: send a jet home'],
   ['ORDERS / CANCEL', 'list orders / cancel the last'], ['STORMS', 'closures tonight'], ['MONITOR GREEN', 'GREY, GREEN or AMBER'], ['STYLE COLOR', 'MILITARY or COLOR'], ['PAGE 3', 'same as the function keys'], ['HELP 4', 'notes on screen 4'],
@@ -36,7 +36,7 @@ export function parse(line) {
       if (!m || +m[2] > 23 || +(m[3] || 0) > 59) return { error: 'Invalid time. Try TIME 23:00Z or TIME 25 03:30' };
       return { cmd: 'TIME', day: m[1] ? +m[1] : null, min: +m[2] * 60 + +(m[3] || 0) };
     }
-    case 'PLAY': case 'PAUSE': case 'STORMS': case 'ORDERS': case 'CANCEL': case 'LAYERS': case 'EXPORT': case 'SOUND': case 'REBOOT': case 'CLS': case 'DIR': case 'VER': case 'DATE': case 'BOARD': case 'TRAFFIC': case 'ACK': case 'AUTHORIZE': return { cmd: w };
+    case 'LIVE': case 'PLAY': case 'PAUSE': case 'STORMS': case 'ORDERS': case 'CANCEL': case 'LAYERS': case 'EXPORT': case 'SOUND': case 'REBOOT': case 'CLS': case 'DIR': case 'VER': case 'DATE': case 'BOARD': case 'TRAFFIC': case 'ACK': case 'AUTHORIZE': return { cmd: w };
     case 'SPEED': { const n = Number(rest.replace(/[X,]/g, '')); return SPEEDS.includes(n) ? { cmd: 'SPEED', n } : { error: `SPEED is one of ${SPEEDS.join(', ')}` }; }
     case 'TRACK': return rest ? { cmd: 'TRACK', town: rest } : need('town');
     case 'SHOW': case 'HIDE': return !rest ? need('layer') : LAYERS[rest] ? { cmd: 'LAYER', name: LAYERS[rest], on: w === 'SHOW' } : { error: `No layer ${rest}. Type LAYERS` };

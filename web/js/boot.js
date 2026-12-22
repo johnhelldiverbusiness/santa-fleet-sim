@@ -3,6 +3,7 @@
 // stamped with the real UTC time. When the log has finished it cuts to a small program box for about a second, then the
 // program opens. Any key or click skips. The log shows on every load; with reduced motion, and right after a style change,
 // only the box shows while things load. ?boot=0 leaves it all out, ?boot=1 always shows the log.
+import { getHead } from './net.js';
 const $ = (id) => document.getElementById(id);
 const SKIP = Symbol('skip');
 const n = (x) => Number(x).toLocaleString('en-US');
@@ -29,6 +30,7 @@ export function startBoot({ mode = null, replay = false } = {}) {
   let skipped = false, wake = null;
   const calm = localStorage.getItem('osn.calm') === '1' || (localStorage.getItem('osn.calm') === null && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const full = replay || mode === '1' || (mode !== '0' && !calm && !sessionStorage.getItem('osn.skip'));
+  const gate = !sessionStorage.getItem('osn.skip');
   sessionStorage.removeItem('osn.skip'); // set for one load by a style change (theme.js)
   if (replay) for (const [k] of STEPS) done[k] = true;
   el.hidden = mode === '0'; pre.textContent = ''; pre.hidden = !full; box.hidden = full;
@@ -51,7 +53,7 @@ export function startBoot({ mode = null, replay = false } = {}) {
   const say = async (s = '', ms = 0) => { lines.push(s); draw(); if (ms) await sleep(ms); };
   const log = (s, ms) => say(`${new Date().toISOString().slice(11, 19)}Z  ${s}`, ms);
   const size = async (files) => {
-    const all = await Promise.all(files.map((u) => fetch(u, { method: 'HEAD' }).then((r) => (r.ok ? Number(r.headers.get('content-length')) : 0)).catch(() => 0)));
+    const all = await Promise.all(files.map((u) => getHead(u).then((r) => (r.ok ? Number(r.headers.get('content-length')) : 0)).catch(() => 0)));
     return all.reduce((a, b) => a + b, 0);
   };
 
@@ -110,6 +112,6 @@ export function startBoot({ mode = null, replay = false } = {}) {
     step: (k, fact) => { if (fact) facts[k] = fact; done[k] = true; },
     fail: (k) => { failed[k] = true; },
     scenario: (sc) => { const d = new Date(`${sc.delivery_window.date_local.value}T00:00:00Z`); opDate = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; },
-    finished, full: full && !replay && mode !== '0',
+    finished, gate: gate && !replay && mode !== '0', // the launch authorization comes next
   };
 }

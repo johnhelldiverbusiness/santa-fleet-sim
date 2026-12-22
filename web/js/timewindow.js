@@ -41,3 +41,12 @@ export function bandIntensity(t, offsetMin, halfWidthMin) {
   const x = Math.max(0, Math.min(1, d / halfWidthMin));
   return 1 - x * x * (3 - 2 * x); // 1 - smoothstep(0, half, d)
 }
+
+// Christmas in real time: the moment on the scenario's night that matches the real clock, or null outside it. The month,
+// day and UTC time are kept and the year is the scenario's, so it works every Christmas. It covers the timeline (t0 to
+// t1, ms) and all of 24 and 25 December where the viewer is. localDay: "12-24" for the viewer.
+export function realTime(nowMs, timeBaseMs, t0, t1, localDay) {
+  const d = new Date(nowMs);
+  const ms = Date.UTC(new Date(timeBaseMs).getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds());
+  return (ms >= t0 && ms <= t1) || localDay === '12-24' || localDay === '12-25' ? ms : null;
+}

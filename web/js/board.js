@@ -4,6 +4,7 @@ import { splitBorders } from './geo.js';
 import { ink, linePixels, whenScaled } from './ui.js';
 import { sleighcon, boardLines, baseLines } from './ops.js';
 import { hhmmZ } from './feed.js';
+import { getJSON } from './net.js';
 
 const LAT0 = 84, LAT1 = -58, WORLD = { lon: 11, lat: (LAT0 + LAT1) / 2, k: 1 };
 // symbols, one character per pixel
@@ -17,7 +18,7 @@ export function createBoard(ctx) {
   const $ = (id) => document.getElementById(id), root = $('board'), cv = $('board-map'), g = cv.getContext('2d');
   const still = document.createElement('canvas'), text = document.createElement('canvas'), tx = text.getContext('2d', { willReadFrequently: true });
   let lines = null, W = 0, H = 0, view = WORLD, stillKey = '', timer = null, last = 0, lastT = NaN, manual = null, hidden = null, plots = [];
-  fetch('./data/borders.json').then((r) => r.json()).then((rings) => { lines = splitBorders(rings); stillKey = ''; draw(true); });
+  getJSON('./data/borders.json').then((rings) => { lines = splitBorders(rings); stillKey = ''; draw(true); });
   const xy = (lat, lon) => { const s = (W / 360) * view.k; return [W / 2 + ((((lon - view.lon) % 360) + 540) % 360 - 180) * s, H / 2 - (lat - view.lat) * s]; };
 
   function size() {

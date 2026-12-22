@@ -4,11 +4,12 @@
 import { runNight, fleetBreakdown } from './engine.js';
 import { prepareMC, monteCarlo, spareSearch } from './montecarlo.js';
 import { loadEngineInputs } from './inputs.js';
+import { getJSON, getBuffer } from '../net.js';
 
 const base = new URL('../../data/', import.meta.url);
 const ready = loadEngineInputs(
-  (n) => fetch(new URL(n, base)).then((r) => { if (!r.ok) throw new Error(n); return r.json(); }),
-  (n) => fetch(new URL(n, base)).then((r) => r.arrayBuffer()));
+  (n) => getJSON(new URL(n, base)),
+  (n) => getBuffer(new URL(n, base)));
 
 self.onmessage = async (e) => {
   const { type, id, sc } = e.data;

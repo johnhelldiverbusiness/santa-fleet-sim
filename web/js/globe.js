@@ -9,6 +9,7 @@ import { COLOR } from './theme.js';
 import { frag as colorFrag, addSky, MAP_PALETTE } from './globe_color.js';
 import { subsolarPoint } from './sun.js';
 import { hhmmToMin } from './timewindow.js';
+import { getJSON } from './net.js';
 
 const vert = /* glsl */ `
 varying vec2 vUv;
@@ -126,7 +127,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
 
   const borders = new THREE.Group();
   scene.add(borders);
-  fetch('./data/borders.json').then((r) => r.json()).then((rings) => {
+  getJSON('./data/borders.json').then((rings) => {
     const { coast: c0, inland: i0 } = splitBorders(rings), up = (l) => l.flatMap(([a, b, c, d]) => [...latLonToXYZ(b, a, 1.0008), ...latLonToXYZ(d, c, 1.0008)]);
     const coast = up(c0), inland = up(i0);
     for (const [pts, color, group] of [[inland, 0x555555, borders], [coast, COLOR ? 0x555555 : 0xaaaaaa, COLOR ? borders : scene]]) {

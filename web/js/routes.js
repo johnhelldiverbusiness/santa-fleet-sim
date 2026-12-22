@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { COLOR } from './theme.js';
 import { latLonToXYZ, haversineM } from './geo.js';
+import { getJSON, getBuffer } from './net.js';
 
 const R_ROUTE = 1.0025;
 
 export async function loadRoutes(name = 'routes', base = './data/') {
   const [info, buf] = await Promise.all([
-    fetch(`${base}${name}.json`).then((r) => r.json()),
-    fetch(`${base}${name}.bin`).then((r) => r.arrayBuffer()),
+    getJSON(`${base}${name}.json`),
+    getBuffer(`${base}${name}.bin`),
   ]);
   const Ctor = { '<u2': Uint16Array, '<u4': Uint32Array, '<f4': Float32Array };
   const cols = {};

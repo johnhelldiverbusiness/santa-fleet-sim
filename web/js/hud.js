@@ -130,7 +130,7 @@ export function createHud(ctx) {
 
   // ---- clock: Zulu, plus the inhabited zone nearest local midnight
   function renderClock(t) {
-    $('m-clock').textContent = `ZULU ${zulu(base, t)}`;
+    $('m-clock').textContent = `ZULU ${zulu(base, t, { seconds: !!ctx.live?.() })}${ctx.live?.() ? ' LIVE' : ''}`;
     if (st.ledger) $('m-done').innerHTML = `HOMES DELIVERED <b>${fmt.int(st.ledger.deliveredBy(t))}</b>`;
   }
 

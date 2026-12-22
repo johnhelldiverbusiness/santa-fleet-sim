@@ -1,7 +1,8 @@
 // Load scenario.json and the Stage 1 records; recompute homes live from the household sliders.
 
+import { getJSON, getBuffer } from './net.js';
 export async function loadScenario(url = '../scenario.json') {
-  return (await fetch(url)).json();
+  return getJSON(url);
 }
 
 export function val(sc, dotted) {
@@ -13,9 +14,9 @@ export function val(sc, dotted) {
 
 export async function loadRecords(base = './data/') {
   const [meta, buf, summary] = await Promise.all([
-    fetch(base + 'records_meta.json').then((r) => r.json()),
-    fetch(base + 'records.bin').then((r) => r.arrayBuffer()),
-    fetch(base + 'summary.json').then((r) => r.json()),
+    getJSON(base + 'records_meta.json'),
+    getBuffer(base + 'records.bin'),
+    getJSON(base + 'summary.json'),
   ]);
   const Ctor = { '<u2': Uint16Array, '<f4': Float32Array };
   const cols = {};

@@ -35,7 +35,7 @@ npx vitest run
 node tests/browser/click_jet.mjs   # headless browser check (server must be running)
 
 # app — serve the project root so the page can read scenario.json
-.venv/bin/python -m http.server 8765
+.venv/bin/python serve.py
 open http://localhost:8765/web/
 ```
 
@@ -80,8 +80,11 @@ open http://localhost:8765/web/
    - **War Room board** (WAR ROOM in the top row, key B or `BOARD`): flat map with military symbols and track numbers, base readiness, SLEIGHCON 5
      to 1 worked out from the night, alerts that wait for `ACK`, and a zoom to the rescue when a crew ejects.
    - **Message traffic** (key M or `TRAFFIC`): every closure, fault, ejection, rescue and order as a formatted message.
-   - **Launch authorization** after the full start-up: checklist and two codes from the card; the clock is held until
-     then (Esc looks around, `AUTHORIZE` brings it back). All times are Zulu.
+   - **Launch authorization** after the program box: checklist and two codes from the card. It cannot be skipped, and
+     nothing of the program shows before it (`?boot=0`, for tests, leaves it out). All times are Zulu.
+   - **Christmas in real time**: opened on 24 or 25 December (your date), the night runs on
+     the real clock, in Zulu with seconds and LIVE next to it. Moving, stopping or speeding up the clock leaves it; `LIVE`
+     goes back. `?now=2026-12-25T01:00Z` previews it on any day.
      Ten pages on **F1-F10** (globe, tonight, feed, fleet, events, logistics, realism, tracker, checks, setup).
    - **Start-up**: a terminal logon (it fills itself in), then a system log of the real files being loaded with their
      sizes and counts, then a small program box for about a second, then the program. Any key skips it. The log shows

@@ -1,7 +1,7 @@
 // Drives headless Chrome over the DevTools protocol: loads the app at a set time, clicks a visible jet,
 // and prints the info box text plus any page errors. Usage: node tests/browser/click_jet.mjs [url]
 import { spawn } from 'node:child_process';
-const url = process.argv[2] || 'http://127.0.0.1:8765/web/?t=2026-12-24T23:30Z&play=0&lat=35&lon=10';
+const url = process.argv[2] || 'http://127.0.0.1:8765/web/?boot=0&t=2026-12-24T23:30Z&play=0&lat=35&lon=10';
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
   '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1440,900',
   '--remote-debugging-port=9333', `--user-data-dir=${process.env.TMPDIR || '/tmp'}/santa-cdp`, 'about:blank']);
@@ -38,7 +38,7 @@ for (const kind of ['jets', 'tankers', 'bases']) {
       if (v.lengthSq() < 0.5 || v.clone().normalize().dot(dir) < 0.5) continue;
       v.project(cam);
       const pt = { k, x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
-      if (pt.x < 260 || pt.y < 300 || pt.y > r.bottom - 120) continue; // clear of the overlays
+      if (document.elementFromPoint(pt.x, pt.y) !== cv) continue; // under a window
       const hit = F.pick(pt.x, pt.y);
       if (hit && hit.obj === arr[k]) return pt;
     }

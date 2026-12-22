@@ -56,6 +56,7 @@ body.glow { text-shadow: 0 0 2px color-mix(in srgb, currentColor 55%, transparen
 #cell-info { position: absolute; right: 0; top: 14px; z-index: 4; width: min(320px, 100%); padding: 0 5px; color: var(--lgreen); max-height: calc(100% - 14px); overflow-y: auto; }
 #cell-info b { color: var(--white); }
 #cell-info .close { float: right; }
+#cell-info .k { display: inline-block; width: 9ch; color: var(--lgrey); }
 #legend { position: absolute; left: 0; top: 14px; z-index: 3; padding: 0 4px; }
 #legend-ramp { display: flex; }
 #legend-ramp span { padding: 0 4px; color: #000; text-shadow: none; }

@@ -25,3 +25,6 @@ body.reduce-motion #board-alert.alarm span { animation: none; background: var(--
 #auth input { width: 6ch; background: #000; color: var(--white); border: none; border-bottom: 1px solid var(--lgrey); outline: none; text-transform: uppercase; padding: 0; height: 15px; }
 #auth input:disabled { opacity: 1; border-color: transparent; }
 @media (max-width: 639px) { #board { flex-direction: column; } #board-left { flex: none; } #board-bases { width: auto; flex: 1; border-left: none; padding: 0; } }
+#goto button { color: inherit; } #goto button:hover, #goto button[aria-pressed="true"] { background: var(--lgrey); color: #000; text-shadow: none; }
+#cam-modes .narrow { display: none; }
+@media (max-width: 639px) { #goto { display: none; } #cam-modes .narrow { display: inline; } }

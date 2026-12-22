@@ -6,6 +6,7 @@ let saved = q; try { saved ??= typeof localStorage === 'undefined' ? null : loca
 export const COLOR = saved === 'color';
 export function setStyle(name) {
   localStorage.setItem('osn.style', name);
-  const u = new URL(location.href); u.searchParams.delete('style'); u.searchParams.set('boot', '0');
-  location.replace(u);
+  const u = new URL(location.href); u.searchParams.delete('style'); u.searchParams.delete('boot');
+  sessionStorage.setItem('osn.skip', '1'); // no logon again just for a new look
+  if (u.href === location.href) location.reload(); else location.replace(u);
 }

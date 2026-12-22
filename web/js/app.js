@@ -287,28 +287,15 @@ function showCell(pick) {
   const lc = localClock(tMin, off);
   const el = $('cell-info');
   el.hidden = false;
-  const ns = lat >= 0 ? 'N' : 'S', ew = lon >= 0 ? 'E' : 'W';
-  let html = `<b>${Math.abs(lat).toFixed(2)}°${ns}, ${Math.abs(lon).toFixed(2)}°${ew}</b>
-    <button class="close" aria-label="Close" onclick="this.parentElement.hidden=true">X</button><br>
-    Local time <b>${lc.text}</b> on ${24 + lc.day} Dec (${fmtOffset(off)})<br>`;
-  if (!parts.length) {
-    html += '<span class="muted">No population in this cell</span>';
-  } else {
-    let pop = 0, kids = 0, homes = 0;
-    const tzs = new Set(), cts = new Set();
-    for (const i of parts) {
-      pop += cols.pop[i]; kids += cols.children[i]; homes += result.homes[i];
-      tzs.add(cols.tz[i]); cts.add(cols.ctry[i]);
-    }
-    html += `Homes to visit: <b>${fmtBig(homes)}</b><br>Children: ${fmtBig(kids)} · People: ${fmtBig(pop)}<br>`;
-    html += `<span class="muted">${[...cts].map((c) => countries[c].name).join(', ')}</span><br>`;
-    html += [...tzs].map((z) => {
-      const zi = zones[z];
-      const state = tMin < zi.start ? 'not open yet' : tMin < zi.end ? '<b class="open">window open</b>' : 'closed';
-      return `<span class="muted">${zi.tzid} · ${utcLabel(zi.start)}–${utcLabel(zi.end)} · </span>${state}`;
-    }).join('<br>');
+  const rows = [];
+  if (!parts.length) rows.push(['HOMES', 'NONE']);
+  else {
+    let pop = 0, kids = 0, homes = 0; const tzs = new Set(), cts = new Set();
+    for (const i of parts) { pop += cols.pop[i]; kids += cols.children[i]; homes += result.homes[i]; tzs.add(cols.tz[i]); cts.add(cols.ctry[i]); }
+    rows.push(['AREA', [...cts].map((c) => countries[c].name).join(', ').toUpperCase()], ['HOMES', fmtBig(homes)], ['CHILDREN', fmtBig(kids)], ['PEOPLE', fmtBig(pop)]);
+    for (const z of tzs) { const zi = zones[z]; rows.push(['WINDOW', `${span(zi.start, zi.end)} ${tMin < zi.start ? 'PENDING' : tMin < zi.end ? '<b>OPEN</b>' : 'CLOSED'}`]); }
   }
-  el.innerHTML = html;
+  el.innerHTML = card(`${Math.abs(lat).toFixed(2)}${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}${lon >= 0 ? 'E' : 'W'}`, '', [...rows, ['LOCAL', `${lc.text} (${fmtOffset(off)})`]]);
 }
 
 function utcLabel(min) {
@@ -509,43 +496,36 @@ function renderRoutesNow(tMin, rs) {
   $('d-fuel').textContent = t_(fleetLayer.transferredBy(tMin));
 }
 
+// a click card: name and type, then one short line per fact. Rows without a value are left out.
+const CARD_CLOSE = '<button class="close" aria-label="Close" onclick="this.parentElement.hidden=true">X</button>';
+const card = (name, type, rows) => `<b>${name}</b>${type ? ` ${type}` : ''}${CARD_CLOSE}<br>${rows.filter((r) => r && r[1] !== '' && r[1] != null).map(([k, v]) => `<span class="k">${k}</span> ${v}`).join('<br>')}`;
+const pos1 = (o) => `${Math.abs(o.lat).toFixed(1)}${o.lat >= 0 ? 'N' : 'S'} ${Math.abs(o.lon).toFixed(1)}${o.lon >= 0 ? 'E' : 'W'}`;
+const span = (a, b) => `${zulu(E.time_base_utc, a).slice(7)}-${zulu(E.time_base_utc, b).slice(7)}`;
+const tons = (kg) => `${(kg / 1000).toFixed(1)} T`;
+// the flight phases of fleet.js in radio shorthand
+const brief = (it) => (it ? it.label
+  .replace(/^delivering, boom-free at (Mach.*)/, 'DELIVERING, $1').replace(/^take-off from (.*)/, 'DEPARTED $1').replace(/^changing to (Mach \S+) at (.*)/, 'TO $1, $2')
+  .replace(/^out of the mission, returning to (.*)/, 'ABORTED, RTB $1').replace(/^diverting to (\S+), .*/, 'DIVERTING $1')
+  .replace(/^(spare )?returning to (.*)/, 'RTB $2').replace(/^refueling to get home/, 'REFUELING, THEN RTB').replace(/^refueling at track (.*)/, 'REFUELING, TRACK $1')
+  .replace(/^repositioning (.*)/, 'FERRY $1').replace(/^spare from \S+ for (sector.*)/, 'EN ROUTE, $1').replace(/^spare covering (.*)/, 'DELIVERING, $1').replace(/^outbound to (.*)/, 'OUTBOUND, $1') : 'ON GROUND').toUpperCase();
 function showSelected() {
-  const { kind, obj } = selected, t = simMin();
-  const el = $('cell-info');
+  const { kind, obj } = selected, t = simMin(), el = $('cell-info'), B = E.bases;
   el.hidden = false;
-  const close = '<button class="close" aria-label="Close" onclick="this.parentElement.hidden=true">X</button>';
-  const B = E.bases;
-  if (kind === 'spare') { el.innerHTML = showSpare(obj, t, close); return; }
-  if (['e25', 'rq24', 'tinsel', 'hh28'].includes(kind)) { el.innerHTML = showSupport(kind, obj, t, close); return; }
-  if (kind === 'reindeer') {
-    el.innerHTML = `<b>The original sleigh</b>${close}<br>${E.reindeer.team} reindeer, Rudolph in front. Ceremonial route, no fixed schedule.<br><span class="muted">${fmtBig(E.reindeer.km)} km tonight · tracked, not delivering</span>`;
-    return;
-  }
+  if (kind === 'spare') { el.innerHTML = showSpare(obj, t); return; }
+  if (['e25', 'rq24', 'tinsel', 'hh28'].includes(kind)) { el.innerHTML = showSupport(kind, obj, t); return; }
+  if (kind === 'reindeer') { el.innerHTML = card('SLEIGH 01', 'CEREMONIAL', [['STATUS', 'AIRBORNE'], ['TEAM', `${E.reindeer.team} REINDEER`], ['ROUTE', `${fmtBig(E.reindeer.km)} KM`]]); return; }
   if (kind === 'jet') {
-    const st = fleetLayer.jetStatus(obj, t), it = st.it;
-    let html = `<b>${callSign.jet(obj.id)}</b> <span class="muted">SR-72S</span>${close}<br>`;
-    html += it ? `${it.label}` : 'on the ground';
-    if (it && it.s) {
-      const s = it.s;
-      html += `<br>${fmtOffset(s.off)} sector · ${s.refuels} refuels on route${s.post ? ' + 1 to get home' : ''}<br>`;
-      html += `<span class="muted">Delivers ${utcLabel(s.t_start)}–${utcLabel(s.t_end)} · ${fmtBig(s.length_km)} km of route</span><br>`;
-      html += `<span class="muted">From ${B[s.base_dep].name} to ${B[s.base_arr].name}${Number.isFinite(s.fuel_land) ? ` · lands with ${(s.fuel_land / 1000).toFixed(1)} t` : ''}${E.layers.airspace ? ` · level +${s.level}` : ''}</span>`;
-    }
-    html += `<br><span class="muted">Sectors flown tonight ${st.sectorsFlown} of ${st.sectors} · home ${B[obj.home].name}</span>`;
-    el.innerHTML = html;
+    const st = fleetLayer.jetStatus(obj, t), s = st.it?.s;
+    el.innerHTML = card(callSign.jet(obj.id), 'SR-72S', [['STATUS', brief(st.it)],
+      s && ['SECTOR', `${s.id + 1} (${fmtOffset(s.off)})`], s && ['WINDOW', span(s.t_start, s.t_end)], s && ['ROUTE', `${fmtBig(s.length_km)} KM`], s && ['REFUEL', `${s.refuels + (s.post ? 1 : 0)}`],
+      s && ['LEG', `${B[s.base_dep].code} TO ${B[s.base_arr].code}`], s && Number.isFinite(s.fuel_land) && ['LANDS', tons(s.fuel_land)], ['FLOWN', `${st.sectorsFlown} OF ${st.sectors} SECTORS`], ['HOME', B[obj.home].code]]);
   } else if (kind === 'tanker') {
-    const st = fleetLayer.tankerStatus(obj, t), it = st.it;
-    let html = `<b>${callSign.tanker(obj.id)}</b> <span class="muted">KC-25</span>${close}<br>${it ? it.label : 'on the ground'}<br>`;
-    if (it && it.so) html += `Sortie: ${it.so.contacts} contacts, ${(it.so.transferred / 1000).toFixed(1)} t transferred, ${it.so.hours.toFixed(1)} h<br>`;
-    html += `<span class="muted">${st.sorties} sorties tonight · home ${B[obj.home].name}</span>`;
-    el.innerHTML = html;
+    const st = fleetLayer.tankerStatus(obj, t), so = st.it?.so;
+    el.innerHTML = card(callSign.tanker(obj.id), 'KC-25', [['STATUS', brief(st.it)], so && ['SORTIE', `${so.hours.toFixed(1)} H, ${so.contacts} CONTACT${so.contacts === 1 ? '' : 'S'}`], so && ['OFFLOAD', tons(so.transferred)], ['TONIGHT', `${st.sorties} SORTIE${st.sorties === 1 ? '' : 'S'}`], ['HOME', B[obj.home].code]]);
   } else {
-    const b = obj;
-    el.innerHTML = `<b>${b.name}</b>${close}<br>
-      ${Math.abs(b.lat).toFixed(1)}°${b.lat >= 0 ? 'N' : 'S'} ${Math.abs(b.lon).toFixed(1)}°${b.lon >= 0 ? 'E' : 'W'}<br>
-      Jet departures ${b.departures} · arrivals ${b.arrivals} · peak jets on the ground ${b.peak_jets_on_ground}<br>
-      Tanker sorties ${b.tanker_sorties} · aircraft based: ${b.jets_based} jets, ${b.tankers_based} tankers<br>
-      <span class="muted">Special fuel ${fmtBig(b.special_fuel_kg / 1000)} t · jet fuel ${fmtBig(b.jet_fuel_kg / 1000)} t</span>${baseNow(b.id, t)}`;
+    const b = obj, shut = (E.closures || []).find((c) => c.base === b.id && t >= c.t0 && t < c.t1);
+    el.innerHTML = card(b.code, b.hq ? 'NORTH POLE' : b.country.toUpperCase(), [['STATUS', shut ? `<span class="lvl-warning">CLOSED TO ${zulu(E.time_base_utc, shut.t1).slice(7)}</span>` : 'OPEN'], ['POS', pos1(b)], ...baseNow(b.id, t),
+      ['JETS', `${b.jets_based} BASED, ${b.departures} DEP, ${b.arrivals} ARR`], ['TANKERS', `${b.tankers_based} BASED, ${b.tanker_sorties} SORTIES`]]);
   }
 }
 
@@ -889,32 +869,21 @@ function fleetChecks() {
   return items;
 }
 
-function showSpare(obj, t, close) {
-  const it = obj.items.find((x) => t >= x.t0 && t < x.t1);
-  return `<b>${callSign.spare(E, Number(String(obj.id).slice(1)) - 1)}</b> <span class="muted">SR-72S spare</span>${close}<br>${it ? it.label : 'on the ground'}<br><span class="muted">Based at ${E.bases[obj.home].name}</span>`;
+function showSpare(obj, t) {
+  return card(callSign.spare(E, Number(String(obj.id).slice(1)) - 1), 'SR-72S SPARE', [['STATUS', brief(obj.items.find((x) => t >= x.t0 && t < x.t1))], ['HOME', E.bases[obj.home].code]]);
 }
 
 // ---------------- Stage 6: support fleet
 const hm = (m) => { const d = new Date(Date.parse(E.time_base_utc) + m * 60000); return `${d.getUTCDate()} DEC ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`; };
-function showSupport(kind, obj, t, close) {
+function showSupport(kind, obj, t) {
   const S = E.support, B = E.bases;
   if (kind === 'e25') {
     const so = obj.so, on = t >= so.on0 && t <= so.on1, air = t >= so.t_dep && t <= so.t_arr;
-    return `<b>${callSign.e25(so.ac)}</b> <span class="muted">E-25, sortie ${obj.id}</span>${close}<br>${on ? 'on station, commanding its region' : air ? 'in transit' : 'on the ground'}<br>
-      On station ${hm(so.on0)}–${hm(so.on1)} (${((so.on1 - so.on0) / 60).toFixed(1)} h) · region radius ${fmtBig(S.e25.radius_km)} km<br>
-      <span class="muted">From ${B[so.dep_base].name} to ${B[so.arr_base].name} · aircraft ${so.ac} · ${S.e25.crew_per_sortie} elves aboard</span>`;
+    return card(callSign.e25(so.ac), 'E-25 COMMAND', [['STATUS', on ? 'ON STATION' : air ? 'IN TRANSIT' : 'ON GROUND'], ['STATION', span(so.on0, so.on1)], ['RADIUS', `${fmtBig(S.e25.radius_km)} KM`], ['LEG', `${B[so.dep_base].code} TO ${B[so.arr_base].code}`], ['CREW', S.e25.crew_per_sortie]]);
   }
-  if (kind === 'rq24') {
-    return `<b>${callSign.rq24(obj.id - 1)}</b> <span class="muted">RQ-24</span>${close}<br>${t >= obj.launch && t <= obj.land ? 'scouting ahead of the midnight band' : 'on the ground'}<br>
-      ${obj.jobs} scouting jobs · airborne ${hm(obj.launch)}–${hm(obj.land)} (${((obj.land - obj.launch) / 60).toFixed(1)} h of ${S.rq24.endurance_h} h)<br>
-      <span class="muted">Launched from ${B[obj.base].name} · uncrewed, 18 km</span>`;
-  }
-  if (kind === 'tinsel') {
-    return `<b>${callSign.tinsel(obj.id - 1)}</b> <span class="muted">Tinsel relay</span>${close}<br>Solar relay drone holding station at 20 km since early December<br>
-      ${obj.lat.toFixed(1)}°, ${obj.lon.toFixed(1)}° · links everything within ${fmtBig(S.tinsel.radius_km)} km<br><span class="muted">${S.tinsel.relays.toLocaleString('en-US')} relays in the network</span>`;
-  }
-  return `<b>${callSign.hh28(obj.id - 1)}</b> <span class="muted">HH-28 · ${obj.name}</span>${close}<br>${obj.orbit ? `airborne alert orbit ${hm(obj.t_on)}–${hm(obj.t_off)}, ${obj.sorties} sorties` : `${val(sc, 'support.hh28.per_site')} HH-28s on standby`}<br>
-    Reaches anything within ${fmtBig(S.hh28.reach_km)} km in ${val(sc, 'support.hh28.response_h')} h<br><span class="muted">${obj.lat.toFixed(1)}°, ${obj.lon.toFixed(1)}°</span>`;
+  if (kind === 'rq24') return card(callSign.rq24(obj.id - 1), 'RQ-24 SCOUT', [['STATUS', t >= obj.launch && t <= obj.land ? 'SCOUTING' : 'ON GROUND'], ['FLIGHT', span(obj.launch, obj.land)], ['TASKS', obj.jobs], ['FROM', B[obj.base].code]]);
+  if (kind === 'tinsel') return card(callSign.tinsel(obj.id - 1), 'RELAY', [['STATUS', 'ON STATION, 20 KM'], ['POS', pos1(obj)], ['RADIUS', `${fmtBig(S.tinsel.radius_km)} KM`]]);
+  return card(callSign.hh28(obj.id - 1), 'HH-28 RESCUE', [['STATUS', obj.orbit ? 'AIRBORNE ALERT' : 'STANDBY'], obj.orbit ? ['ORBIT', span(obj.t_on, obj.t_off)] : ['ACFT', val(sc, 'support.hh28.per_site')], ['POS', pos1(obj)], ['REACH', `${fmtBig(S.hh28.reach_km)} KM IN ${val(sc, 'support.hh28.response_h')} H`]]);
 }
 
 function renderSupport() {
@@ -1038,14 +1007,11 @@ function renderDashboardNow(tMin) {
     ? [...missed].map(([o, h]) => `${fmtOffset(o)}: ${fmtBig(h)} homes`).join(' · ')
     : mc ? `none tonight · ${(100 * (1 - mc.p_perfect)).toFixed(1)}% of ${mc.runs} simulated nights had one` : 'none tonight';
 }
-function baseNow(id, t) {
+function baseNow(id, t) { // card rows
   const L = E.logistics;
-  if (!L) return '';
-  const b = L.bases[id], k = seriesIndex(t);
-  const sp = b.special_series[k], jt = b.jet_series[k];
-  return `<br><b>Now</b> · special fuel ${fmtBig(sp / 1000)} t of ${fmtBig(b.fuel.special.cap_kg / 1000)} t (${Math.round((100 * sp) / b.fuel.special.cap_kg)}%) · jet fuel ${fmtBig(jt / 1000)} t<br>
-    ${b.parked_series[k]} of ${b.parking_max} parking spots used · ${b.open_bays[k]} of ${b.svc_bays} service bays open · ${b.cool_series[k]} jets cooling down<br>
-    <span class="muted">${fmtBig(b.elves)} elves on the base · ${fmtBig(b.ground_per_shift)} ground crew a shift${b.cold ? ' · cold base, de-icing' : ''}</span>`;
+  if (!L) return [];
+  const b = L.bases[id], k = seriesIndex(t), start = b.fuel.special.start_kg, sp = b.special_series[k];
+  return [['FUEL', start > 0 ? `${fmtBig(sp / 1000)} T (${Math.round((100 * sp) / start)}%)` : 'NONE'], ['JET FUEL', `${fmtBig(b.jet_series[k] / 1000)} T`], ['PARKED', `${b.parked_series[k]} OF ${b.parking_max}`], ['BAYS', `${b.open_bays[k]} OF ${b.svc_bays} OPEN`], ['CREW', `${fmtBig(b.elves)} ELVES`]];
 }
 function missionTiles() {
   if (!E) return [];
@@ -1121,6 +1087,7 @@ function setPage(n) {
   if (n === 3) $('feed-page').append($('feed')); else $('radar-wrap').before($('feed'));
   $('feed-list').scrollTop = $('feed-list').scrollHeight; $('panel').scrollTop = 0;
   $('b-screen').textContent = `SCREEN ${pad2(n)}`; headline();
+  document.querySelectorAll('#goto button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.goto) === n)));
   if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true);
 }
 // each screen's title line: when its figures are for, and which part of it is showing

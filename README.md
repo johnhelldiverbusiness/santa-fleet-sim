@@ -77,7 +77,7 @@ open http://localhost:8765/web/
    - The whole page is one EGA text screen: 8x14 IBM characters, 16 colors, scanlines and dot mask over everything.
      Two looks, switched in SETUP or with `STYLE COLOR` / `STYLE MILITARY`: military (the default) is grey on black with
      an outline map, where yellow is a caution and red needs action; color is the full 16-color EGA picture.
-   - **War Room board** (key B or `BOARD`): flat map with military symbols and track numbers, base readiness, SLEIGHCON 5
+   - **War Room board** (WAR ROOM in the top row, key B or `BOARD`): flat map with military symbols and track numbers, base readiness, SLEIGHCON 5
      to 1 worked out from the night, alerts that wait for `ACK`, and a zoom to the rescue when a crew ejects.
    - **Message traffic** (key M or `TRAFFIC`): every closure, fault, ejection, rescue and order as a formatted message.
    - **Launch authorization** after the full start-up: checklist and two codes from the card; the clock is held until
@@ -85,7 +85,8 @@ open http://localhost:8765/web/
      Ten pages on **F1-F10** (globe, tonight, feed, fleet, events, logistics, realism, tracker, checks, setup).
    - **Start-up**: a terminal logon (it fills itself in), then a system log of the real files being loaded with their
      sizes and counts, then a small program box for about a second, then the program. Any key skips it. The log shows
-     once per browser session. `?boot=0` leaves it out, `?boot=1` always shows it; SETUP can show it again.
+     on every load, except right after a style change or with reduced motion. `?boot=0` leaves it out, `?boot=1`
+     always shows it; SETUP can show it again.
    - **Command line**: type `HELP`. Examples: `GOTO SLEIGH 214`, `TRACK LISBON`, `STATUS FOB-MEX-1`, `TIME 25 02:00`,
      `CLOSE FOB-MEX-1 6`, `CANCEL`, `SHOW HEAT`, `MONITOR AMBER`.
    - **Events and orders** (F5): storms that close bases, diversions, jet failures, an ejection and its rescue. You can

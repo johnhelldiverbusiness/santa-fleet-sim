@@ -1,7 +1,7 @@
 // Start-up. A terminal logon (it fills itself in; nothing is asked for or stored but the time of the last visit), then
 // a plain system log over the whole screen: every line is a real load, with its real size and counts,
 // stamped with the real UTC time. When the log has finished it cuts to a small program box for about a second, then the
-// program opens. Any key or click skips. The log shows once per browser session; after that, and with reduced motion,
+// program opens. Any key or click skips. The log shows on every load; with reduced motion, and right after a style change,
 // only the box shows while things load. ?boot=0 leaves it all out, ?boot=1 always shows the log.
 const $ = (id) => document.getElementById(id);
 const SKIP = Symbol('skip');
@@ -28,8 +28,8 @@ export function startBoot({ mode = null, replay = false } = {}) {
   const el = $('boot'), pre = $('boot-text'), box = $('boot-box'), done = {}, failed = {};
   let skipped = false, wake = null;
   const calm = localStorage.getItem('osn.calm') === '1' || (localStorage.getItem('osn.calm') === null && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const full = replay || mode === '1' || (!calm && !sessionStorage.getItem('osn.booted'));
-  sessionStorage.setItem('osn.booted', '1');
+  const full = replay || mode === '1' || (mode !== '0' && !calm && !sessionStorage.getItem('osn.skip'));
+  sessionStorage.removeItem('osn.skip'); // set for one load by a style change (theme.js)
   if (replay) for (const [k] of STEPS) done[k] = true;
   el.hidden = mode === '0'; pre.textContent = ''; pre.hidden = !full; box.hidden = full;
 

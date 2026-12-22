@@ -133,7 +133,7 @@ export function supportFleet(ctx) {
   // ---- where and when aircraft are tonight: route nodes, tanker tracks, transit legs
   const pts = [];
   for (const s of ctx.sectors) for (let i = s.n0; i <= s.n1; i++) {
-    const t = ctx.visits[i];
+    const t = ctx.plannedVisits[i]; // standby sites and relays are placed before the night, on the plan
     if (Number.isFinite(t)) pts.push({ vec: ctx.V[i], t, kind: 'route' });
   }
   const nRoute = pts.length;
@@ -144,8 +144,7 @@ export function supportFleet(ctx) {
   };
   for (const s of ctx.sectors) {
     legPts(baseVec[s.base_dep], ctx.V[s.n0], s.t_depart, s.t_start);
-    const end = s.failed ? s.failed.t : s.t_end;
-    legPts(ctx.V[s.failed ? s.failed.node : s.n1], baseVec[s.failed ? s.failed.abort_base : s.base_arr], end, s.failed ? s.failed.t_land : s.t_land);
+    legPts(ctx.V[s.n1], baseVec[s.planned.base_arr], s.t_end, s.planned.t_land);
   }
   for (const b of bases) pts.push({ vec: baseVec[b.id], t0: -Infinity, t1: Infinity, kind: 'base' });
 
@@ -161,7 +160,7 @@ export function supportFleet(ctx) {
     const live = (t) => {
       const out = [];
       for (const s of ctx.sectors) {
-        if (t < s.t_depart || t >= s.t_land) continue;
+        if (t < s.t_depart || t >= s.t_land || s.failed?.grounded) continue;
         const endT = s.failed ? s.failed.t : s.t_end, landT = s.failed ? s.failed.t_land : s.t_land;
         const endV = ctx.V[s.failed ? s.failed.node : s.n1], landV = baseVec[s.failed ? s.failed.abort_base : s.base_arr];
         if (t < s.t_start) out.push(slerp(baseVec[s.base_dep], ctx.V[s.n0], (t - s.t_depart) / Math.max(1e-6, s.t_start - s.t_depart)));
@@ -175,10 +174,10 @@ export function supportFleet(ctx) {
       }
       for (const so of ctx.sorties) {
         if (t < so.depart || t >= so.home) continue;
-        const tv = ctx.tracks[so.track].vec, bv = baseVec[so.base];
+        const tv = ctx.tracks[so.track].vec, bv = baseVec[so.base], hv = baseVec[so.land_base ?? so.base];
         if (t < so.arrive) out.push(slerp(bv, tv, (t - so.depart) / Math.max(1e-6, so.arrive - so.depart)));
         else if (t <= so.leave) out.push(tv);
-        else out.push(slerp(tv, bv, (t - so.leave) / Math.max(1e-6, so.home - so.leave)));
+        else out.push(slerp(tv, hv, (t - so.leave) / Math.max(1e-6, so.home - so.leave)));
       }
       return out;
     };

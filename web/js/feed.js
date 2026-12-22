@@ -101,27 +101,54 @@ export function buildLedger(E, nodeHomes) {
 export function buildFeed(E, ledger, { milestones = [100e6, 200e6, 300e6], groupMin = 15, zones = null } = {}) {
   const B = E.bases, T = E.tracks, ev = [];
   const push = (t, level, kind, text, target, extra = {}) => ev.push({ t, level, kind, text, target, ...extra });
-  const jetT = (s) => ({ kind: 'jet', id: s.jet });
+  const cover = new Map(E.failures.filter((f) => f.spares.length).map((f) => [f.sector, f.spares.at(-1)]));
+  // who finished the sector: its own jet, or the last spare sent when that jet dropped out or never left
+  const jetT = (s) => (s.failed && cover.has(s.id) ? { kind: 'spare', id: cover.get(s.id) } : s.jet != null ? { kind: 'jet', id: s.jet } : { kind: 'base', id: s.base_dep });
   E.sectors.forEach((s, k) => {
-    push(s.t_depart, 'info', 'launch', `${callSign.jet(s.jet)} LAUNCHED FROM ${B[s.base_dep].code}, SECTOR ${k + 1}`, jetT(s), { key: `launch:${s.base_dep}`, base: s.base_dep });
+    if (!s.failed?.grounded) push(s.t_depart, 'info', 'launch', `${callSign.jet(s.jet)} LAUNCHED FROM ${B[s.base_dep].code}, SECTOR ${k + 1}`, jetT(s), { key: `launch:${s.base_dep}`, base: s.base_dep });
     const L = ledger.sectors[k];
     if (L.homes > 0 && Number.isFinite(L.last)) push(L.last, 'info', 'sector', `SECTOR ${k + 1} COMPLETE, ${fmt.int(L.homes)} HOMES`, jetT(s), { homes: L.homes, sector: k });
     if (L.missed > 0) push(s.window_end, 'warning', 'missed', `SECTOR ${k + 1}: ${fmt.int(L.missed)} HOMES MISSED THEIR WINDOW`, jetT(s), { sector: k });
   });
   E.sorties.forEach((so) => {
+    if (so.moved) push(so.depart, 'caution', 'moved', `${callSign.tanker(so.ac)} LAUNCHED FROM ${B[so.base].code}, ${B[so.moved.from].code} CLOSED`, { kind: 'tanker', id: so.ac });
     push(so.arrive, 'info', 'station', `${callSign.tanker(so.ac)} ON STATION, TRACK ${T[so.track].name}`, { kind: 'tanker', id: so.ac }, { key: 'station' });
   });
   for (const r of E.requests) {
     const s = E.sectors[r.sector], so = E.sorties[r.sortie];
-    if (!s || !so) continue;
+    if (!s || !so || r.off) continue; // off: the jet or its tanker never got there
     const who = `${callSign.jet(s.jet)} REFUELING WITH ${callSign.tanker(so.ac)}`;
     push(r.t, 'info', 'refuel', who, { kind: 'jet', id: s.jet });
     push(r.t + r.dur, 'info', 'refuel_done', `${callSign.jet(s.jet)} REFUEL COMPLETE, ${fmt.t(r.kg)} TRANSFERRED`, { kind: 'jet', id: s.jet }, { kg: r.kg });
   }
   for (const f of E.failures) {
     const s = E.sectors[f.sector];
-    push(f.t, 'caution', 'fault', `${callSign.jet(f.jet)} ENGINE FAULT, RETURNING TO ${B[f.abort_base].code}`, { kind: 'jet', id: f.jet, lat: f.lat, lon: f.lon }, { sector: f.sector });
+    const at = { kind: 'jet', id: f.jet, lat: f.lat, lon: f.lon }, who = callSign.jet(f.jet), x = { sector: f.sector };
+    if (f.eject) {
+      const r = (E.rescues || []).find((q) => q.sector === f.sector);
+      push(f.t, 'warning', 'eject', `${who}: CREW EJECTION ${fmt.latlon(f.lat, f.lon)}${r ? `. ${callSign.hh28(r.hh28)} ${r.orbit ? 'DIVERTED' : 'CALLED'}, ETA ${fmt.dur(r.eta_min)}` : ''}`, at, x);
+    } else if (f.grounded) {
+      push(f.t, 'caution', 'grounded', `SECTOR ${f.sector + 1} JET HELD AT ${B[f.closed_base].code}: BASE CLOSED`, { kind: 'base', id: f.closed_base }, { ...x, key: `grounded:${f.closed_base}`, base: f.closed_base });
+    } else {
+      push(f.t, 'caution', f.cause === 'jet' ? 'fault' : 'abort', `${who} ${{ jet: 'ENGINE FAULT', tanker: 'TANKER LATE', order: 'RECALLED BY ORDER' }[f.cause] || 'ABORT'}, RETURNING TO ${B[f.abort_base].code}`, at, x);
+    }
+    const sp = f.spares.length ? E.spare_flights[f.spares[0]] : null;
+    if (sp && f.behind_min >= 1) push(sp.t_join, 'caution', 'behind', `SECTOR ${f.sector + 1} BEHIND SCHEDULE, ${fmt.dur(f.behind_min)}`, { kind: 'spare', id: sp.id }, x);
     void s;
+  }
+  for (const c of E.closures || []) {
+    const n = E.sectors.filter((s) => s.divert && !s.failed && s.divert.from_base === c.base).length + E.sorties.filter((k) => k.divert?.from_base === c.base).length;
+    const tg = { kind: 'base', id: c.base };
+    if (c.cause === 'storm' && !c.order) push(c.known, 'info', 'forecast', `STORM FORECAST FOR ${B[c.base].code} AT ${hhmmZ(E.time_base_utc, c.t0)}`, tg);
+    push(c.t0, 'caution', 'closed', `${B[c.base].code} CLOSED: ${c.cause === 'storm' ? 'STORM' : 'BY ORDER'}.${n ? ` ${n} AIRCRAFT DIVERTING` : ` REOPENS ${hhmmZ(E.time_base_utc, c.t1)}`}`, tg, { diverting: n });
+    push(c.t1, 'info', 'reopened', `${B[c.base].code} REOPENED`, tg);
+  }
+  for (const a of E.alert_sorties || []) push(a.depart, 'caution', 'alert', `ALERT KC-25 LAUNCHED FROM ${B[a.base].code} TO TOP UP ${callSign.jet(E.sectors[a.sector].jet)}, ${fmt.t(a.kg)}`, jetT(E.sectors[a.sector]));
+  for (const r of E.rescues || []) {
+    const tg = { kind: 'point', lat: r.at_lat, lon: r.at_lon };
+    push(r.t_launch, 'caution', 'rescue', `${callSign.hh28(r.hh28)} ${r.orbit ? 'LEFT ITS ALERT ORBIT' : 'LAUNCHED'}, ${fmt.km(r.km)} TO GO`, tg);
+    push(r.t_scene, 'caution', 'scene', `${callSign.hh28(r.hh28)} ON SCENE`, tg);
+    push(r.t_pickup, 'info', 'rescued', `${callSign.hh28(r.hh28)}: ${r.crew} CREW ABOARD, BOUND FOR ${B[r.home_base].code}`, tg);
   }
   E.spare_flights.forEach((f, i) => {
     push(f.t_launch, 'caution', 'spare', `${callSign.spare(E, i)} (SPARE) LAUNCHED TO COVER SECTOR ${f.sector + 1}`, { kind: 'spare', id: i }, { key: `spare:${f.base}` });
@@ -160,7 +187,8 @@ export function groupFeed(ev, groupMin, E) {
     const a = g.items[0], z = g.items.at(-1), span = `(${hhmmZ(E.time_base_utc, a.t)}–${hhmmZ(E.time_base_utc, z.t)})`;
     const text = a.kind === 'launch' ? `${g.items.length} AIRCRAFT LAUNCHED FROM ${E.bases[a.base].code} ${span}`
       : a.kind === 'station' ? `${g.items.length} TANKERS ON STATION ${span}`
+      : a.kind === 'grounded' ? `${g.items.length} JETS HELD AT ${E.bases[a.base].code}: BASE CLOSED ${span}`
       : `${g.items.length} SPARES LAUNCHED ${span}`;
-    return [{ t: a.t, level: a.level, kind: a.kind, text, target: a.kind === 'launch' ? { kind: 'base', id: a.base } : a.target, count: g.items.length, members: g.items }];
+    return [{ t: a.t, level: a.level, kind: a.kind, text, target: a.kind === 'launch' || a.kind === 'grounded' ? { kind: 'base', id: a.base } : a.target, count: g.items.length, members: g.items }];
   }).flat().sort((a, b) => a.t - b.t);
 }

@@ -79,6 +79,7 @@ export function createFleetLayer(globe, routes, R, sc) {
   const jets = R.jets.map((j) => ({ id: j.id, kind: 'jet', home: j.home, items: [] }));
   const byId = new Map(jets.map((j) => [j.id, j]));
   sectors.forEach((s) => {
+    if (s.failed?.grounded) return; // held at a closed base; a spare flies this sector
     const jet = byId.get(s.jet), g = s.group;
     const p0 = pathPoint(routes, g, s.x_start), p1 = pathPoint(routes, g, s.x_end);
     const B0 = bases[s.base_dep].xyz, B1 = bases[s.base_arr].xyz;
@@ -101,9 +102,10 @@ export function createFleetLayer(globe, routes, R, sc) {
           pos: excursion(pathPoint(routes, g, sg.x), tr ? tr.xyz : pathPoint(routes, g, sg.x), sg.m, sg.ct) });
       }
     }
+    if (s.failed?.ejected) return; // the jet is lost where it failed
     if (s.failed) {
       const pf = nodeXYZ(s.failed.node), Bf = bases[s.failed.abort_base].xyz;
-      jet.items.push({ t0: s.failed.t, t1: s.failed.t_land, phase: 'transit', label: `mechanical failure, returning to ${bases[s.failed.abort_base].code}`, pos: leg(pf, Bf), s, failed: true });
+      jet.items.push({ t0: s.failed.t, t1: s.failed.t_land, phase: 'transit', label: `out of the mission, returning to ${bases[s.failed.abort_base].code}`, pos: leg(pf, Bf), s, failed: true });
       return;
     }
     let t = s.t_end;
@@ -113,7 +115,11 @@ export function createFleetLayer(globe, routes, R, sc) {
       push({ t0: t, t1: s.t_back, phase: 'refuel', label: 'refuelling to get home', s, req: r, pos: excursion(p1, tr ? tr.xyz : p1, 0) });
       t = s.t_back;
     }
-    push({ t0: t, t1: s.t_land, phase: 'transit', label: `returning to ${bases[s.base_arr].code}`, pos: leg(p1, B1), s });
+    if (s.divert) { // the base closed: part of the way there, then on to the nearest open one
+      const d = s.divert, at = latLonToXYZ(d.lat, d.lon, 1);
+      if (d.t > t) push({ t0: t, t1: d.t, phase: 'transit', label: `returning to ${bases[d.from_base].code}`, pos: leg(p1, at), s });
+      push({ t0: Math.max(t, d.t), t1: s.t_land, phase: 'transit', label: `diverting to ${bases[s.base_arr].code}, ${bases[d.from_base].code} is closed`, pos: leg(at, B1), s });
+    } else push({ t0: t, t1: s.t_land, phase: 'transit', label: `returning to ${bases[s.base_arr].code}`, pos: leg(p1, B1), s });
   });
   for (const f of R.jet_ferries) {
     byId.get(f.ac).items.push({ t0: f.t_dep, t1: f.t_arr, phase: 'transit', label: `repositioning ${bases[f.from].code} → ${bases[f.to].code}`,
@@ -163,7 +169,12 @@ export function createFleetLayer(globe, routes, R, sc) {
     const tk = tById.get(so.ac), B = bases[so.base].xyz, T = tracks[so.track].xyz, nm = tracks[so.track].name;
     tk.items.push({ t0: so.depart, t1: so.arrive, phase: 'out', label: `outbound to track ${nm}`, pos: leg(B, T), so, i });
     tk.items.push({ t0: so.arrive, t1: so.leave, phase: 'station', label: `on station, track ${nm}`, pos: (t) => racetrack(T, t), so, i });
-    tk.items.push({ t0: so.leave, t1: so.home, phase: 'back', label: `returning to ${bases[so.base].code}`, pos: leg(T, B), so, i });
+    const H = bases[so.land_base].xyz;
+    if (so.divert) {
+      const d = so.divert, at = latLonToXYZ(d.lat, d.lon, 1);
+      if (d.t > so.leave) tk.items.push({ t0: so.leave, t1: d.t, phase: 'back', label: `returning to ${bases[d.from_base].code}`, pos: leg(T, at), so, i });
+      tk.items.push({ t0: d.t, t1: so.home, phase: 'back', label: `diverting to ${bases[so.land_base].code}`, pos: leg(at, H), so, i });
+    } else tk.items.push({ t0: so.leave, t1: so.home, phase: 'back', label: `returning to ${bases[so.land_base].code}`, pos: leg(T, H), so, i });
   });
   for (const f of R.tanker_ferries) {
     tById.get(f.ac).items.push({ t0: f.t_dep, t1: f.t_arr, phase: 'out', label: `repositioning ${bases[f.from].code} → ${bases[f.to].code}`,
@@ -190,8 +201,8 @@ export function createFleetLayer(globe, routes, R, sc) {
   bases.forEach((b, i) => Bring.pos.set(b.xyz.map((x) => x * R_BASE), i * 3));
   Bring.geo.attributes.position.needsUpdate = true; Bring.geo.computeBoundingSphere();
   const moves = bases.map(() => []);
-  for (const sx of sectors) { moves[sx.base_dep].push(sx.t_depart); moves[sx.base_arr].push(sx.failed ? sx.failed.t_land : sx.t_land); }
-  for (const so of R.sorties) { moves[so.base].push(so.depart, so.home); }
+  for (const sx of sectors) { if (sx.failed?.grounded) continue; moves[sx.base_dep].push(sx.t_depart); moves[sx.base_arr].push(sx.failed ? sx.failed.t_land : sx.t_land); }
+  for (const so of R.sorties) { moves[so.base].push(so.depart); moves[so.land_base].push(so.home); }
   moves.forEach((m) => m.sort((a, b) => a - b));
   const countNear = (m, t, w) => {
     let lo = 0, hi = m.length; while (lo < hi) { const md = (lo + hi) >> 1; if (m[md] < t - w) lo = md + 1; else hi = md; }
@@ -278,7 +289,7 @@ export function createFleetLayer(globe, routes, R, sc) {
     return lo ? cumHomes[lo - 1] : 0;
   }
   const missedHomes = () => { let s = 0; for (let i = 0; i < n; i++) if (!Number.isFinite(del[i])) s += nodeHomes[i]; return s; };
-  const reqSorted = R.requests.slice().sort((a, b) => a.t - b.t);
+  const reqSorted = R.requests.filter((r) => !r.off).sort((a, b) => a.t - b.t);
   function transferredBy(t) {
     let kg = 0;
     for (const r of reqSorted) { if (r.t >= t) break; kg += r.kg * Math.min(1, (t - r.t) / r.dur); }

@@ -171,7 +171,7 @@ function peakOverlap(iv) {
 }
 
 // greedy fleet assignment with repositioning between bases (port of build_fleet.assign_aircraft)
-function assignAircraft(tasks, baseVec, ferryMin, turnaround) {
+function assignAircraft(tasks, baseVec, ferryMin, turnaround, closed = null) {
   const nb = baseVec.length;
   const D = new Float64Array(nb * nb);
   for (let a = 0; a < nb; a++) for (let b = 0; b < nb; b++) D[a * nb + b] = arcKm(baseVec[a], baseVec[b]);
@@ -182,6 +182,7 @@ function assignAircraft(tasks, baseVec, ferryMin, turnaround) {
     let best = null, bk = null;
     for (const ac of fleet) {
       const fm = ac.base !== t.dep_base ? ferryMin(D[ac.base * nb + t.dep_base]) : 0;
+      if (closed && fm > 0 && closed(ac.base, t.t_dep - fm)) continue;
       if (ac.avail + fm <= t.t_dep + 1e-9) {
         const key = [fm, -ac.avail];
         if (!best || key[0] < bk[0] || (key[0] === bk[0] && key[1] < bk[1])) { best = ac; bk = key; }
@@ -619,6 +620,45 @@ export function runNight(scIn, inputs, opts = {}) {
   sectors.forEach((s) => { let h = 0; for (let i = s.n0; i <= s.n1; i++) h += homesNode[i]; s.homes = h; });
 
   lap('pass2');
+  // ---- tonight's closures: storms (same chances and lengths as the Monte Carlo, own seed) and commander orders.
+  // `known` is when the planners learn of it: hours ahead for a forecast storm, on the spot for an order.
+  const closures = [], orders = opts.noFailures || !on.spares ? [] : v(sc.orders || { value: [] });
+  const TN = sc.events?.tonight;
+  if (!opts.noFailures && on.spares && on.weather && TN && v(TN.storms)) {
+    const ev = sc.events, r = rng(v(TN.seed)), cl = v(sc.logistics.bases.cold_lat_deg);
+    const nA = Math.min(...sectors.map((x) => x.t_depart)), nB = Math.max(...sectors.map((x) => x.t_land));
+    for (const b of bases) {
+      const cold = b.lat >= cl || b.lat <= -60, hit = r() < v(cold ? ev.storm_close_cold : ev.storm_close_warm);
+      const dur = (v(ev.storm_hours_min) + r() * (v(ev.storm_hours_max) - v(ev.storm_hours_min))) * 60, t = nA + r() * (nB - nA);
+      if (hit) closures.push({ base: b.id, t0: t, t1: t + dur, known: t - v(ev.storm_forecast_h) * 60, cause: 'storm', cold });
+    }
+  }
+  for (const o of orders) {
+    if (o.type !== 'close' && o.type !== 'storm') continue;
+    const b = bases.find((x) => x.code === o.base);
+    if (b) closures.push({ base: b.id, t0: o.t, t1: o.t + o.hours * 60, known: o.t, cause: o.type === 'storm' ? 'storm' : 'order', order: true });
+  }
+  // what is known grows with each order: stage 0 has the forecast storms, stage j the first j orders as well. A decision
+  // already carried out before an order (a spare gone, a tanker airborne) stands; the rest is decided again from then on.
+  const orderT = [...new Set(orders.map((o) => o.t))].sort((a, b) => a - b), stages = [-Infinity, ...orderT];
+  const closedBy = (T) => (b, t) => closures.some((c) => c.base === b && t >= c.t0 && t < c.t1 && (!c.order || c.known <= T));
+  const closureAt = (b, t) => closures.find((c) => c.base === b && t >= c.t0 && t < c.t1) || null;
+  const isClosed = (b, t) => !!closureAt(b, t);
+  const nearestOpen = (p, t) => {
+    if (!closures.length) return nearest(p);
+    let b = -1, d = Infinity;
+    baseVec.forEach((q, i) => { if (isClosed(i, t)) return; const x = arcKm(p, q); if (x < d) { d = x; b = i; } });
+    return b < 0 ? nearest(p) : [b, d];
+  };
+  // an aircraft on its way from `from` to a base that will be closed when it lands: it turns for the nearest open base
+  // when the closure is known, from wherever it is by then
+  const divertLeg = (from, tFrom, base, tLand, landMin, landKm, kmMin) => {
+    const c = closureAt(base, tLand); if (!c) return null;
+    const td = Math.min(tLand, Math.max(tFrom, c.known)), f = (td - tFrom) / Math.max(1e-9, tLand - tFrom);
+    const at = slerp(from, baseVec[base], f), [alt, d] = nearestOpen(at, tLand);
+    const ll = toLatLon(at);
+    return { t: td, lat: ll[0], lon: ll[1], from_base: base, to: alt, km: d, flown: f * arcKm(from, baseVec[base]), t_land: td + Math.max(0, d - landKm) / kmMin + landMin, cause: c.cause };
+  };
   // ---- tanker tracks: weather and airspace
   let req = fuelOn ? requestsOf(sectors, post) : [];
   let { centers, track } = makeTracks(req, radius);
@@ -739,6 +779,39 @@ export function runNight(scIn, inputs, opts = {}) {
     Object.assign(ti, { base: b, transit_min: tout, base_km: dB, contacts: contacts.length, transfer_kg: contacts.reduce((s, [r]) => s + r.kg, 0), sorties: tk.length,
       first: contacts.length ? contacts[0][0].t_contact : null, last: contacts.length ? contacts.at(-1)[0].t_contact + contacts.at(-1)[0].dur : null });
   });
+  // closed bases: sorties due to leave one launch from the nearest open base instead; ones due to land there divert
+  const tankerEvents = [];
+  if (closures.length) sorties.forEach((k) => {
+    const c = closureAt(k.base, k.depart), tv = trackInfo[k.track].vec;
+    if (c) {
+      let pickB = null;
+      for (let j = 0; j < stages.length; j++) {
+        const shutJ = closedBy(stages[j]), T1 = stages[j + 1] ?? Infinity;
+        if (!shutJ(k.base, k.depart)) continue;
+        let b = -1, d = Infinity;
+        baseVec.forEach((q, i) => { const x = arcKm(tv, q); if (x < d && !shutJ(i, k.depart)) { d = x; b = i; } });
+        if (b < 0) continue;
+        const out = tankerTransit(baseVec[b], tv, k.arrive);
+        pickB = { b, out, dep: Math.max(k.arrive - out, stages[j], Math.min(k.depart, c.known)) };
+        if (pickB.dep < T1) break;
+      }
+      if (!pickB) return;
+      const { out, dep } = pickB, late = dep + out - k.arrive;
+      k.moved = { from: k.base, cause: c.cause };
+      k.base = pickB.b;
+      k.depart = dep;
+      if (late > 1e-6) { // too far to make the first contacts: those jets cannot wait, so spares take over (below)
+        k.arrive += late;
+        req.forEach((r) => { if (r.sortie === k.id && r.t_contact < k.arrive) { r.cancelled = true; tankerEvents.push({ sector: r.sector, t: r.t_contact, cause: 'tanker', known: r.t_contact }); } });
+        k.leave = Math.max(k.leave, k.arrive);
+      }
+      k.home = k.leave + tankerTransit(tv, baseVec[k.base], k.leave);
+    }
+    k.land_base = k.base;
+    const dv = divertLeg(tv, k.leave, k.base, k.home, 0, 0, vT);
+    if (dv) { k.divert = dv; k.land_base = dv.to; k.home = dv.t_land; }
+    k.hours = (k.home - k.depart) / 60; k.own_burn_kg = k.hours * v(k25.own_burn_kg_h);
+  });
   // track names: ocean or region + number
   const region = (lat, lon) => {
     if (lat > 66) return 'ARCTIC';
@@ -760,6 +833,25 @@ export function runNight(scIn, inputs, opts = {}) {
   req.forEach((r) => { sectors[r.sector].transfer += r.kg; });
 
   lap('tankers');
+  // jets due to land at a closed base divert; the reserve is there for this, and a jet that would run dry tops up
+  // from an alert KC-25 on the way (one more refuelling cycle)
+  let divertTopups = 0, divertKg = 0;
+  const alertSorties = [];
+  sectors.forEach((s) => { s.planned = { base_arr: s.base_arr, t_land: s.t_land }; }); // before tonight's surprises
+  const plannedVisits = Float64Array.from(visits);
+  if (closures.length) sectors.forEach((s) => {
+    const dv = divertLeg(V[s.n1], s.t_back, s.base_arr, s.t_land, m0.landT / 60, m0.landD / 1000, vJ);
+    if (!dv) return;
+    const extra = dv.flown + Math.max(0, dv.km - m0.landD / 1000) - Math.max(0, s.dist_arr_km - m0.landD / 1000);
+    s.divert = dv; s.base_arr = dv.to; s.t_land = dv.t_land;
+    s.fuel_land -= extra * burnKm0; s.burned_total += extra * burnKm0;
+    if (fuelOn && s.fuel_land < 0) {
+      divertTopups++; dv.topup = true;
+      s.t_land += cyc0.total_s / 60; s.fuel_land += cyc0.transfer_kg - cyc0.burn_kg; s.burned_total += cyc0.burn_kg; divertKg += cyc0.transfer_kg;
+      const at = unit(dv.lat, dv.lon), [ab, ad] = nearestOpen(at, dv.t), leg = ad / vT;
+      alertSorties.push({ sector: s, base: ab, depart: dv.t, home: dv.t + 2 * leg + cyc0.contact_s / 60, kg: cyc0.transfer_kg, own_burn_kg: ((2 * leg + cyc0.contact_s / 60) / 60) * v(k25.own_burn_kg_h) });
+    }
+  });
   // ---- fleet assignment
   // repositioning flights; with the crew layer on, none may be longer than one duty day
   const ferryCap = on.crew ? dutyMin - preMin - postMin : Infinity;
@@ -774,8 +866,9 @@ export function runNight(scIn, inputs, opts = {}) {
   const jetTasks = sectors.map((s) => ({ dep_base: s.base_dep, t_dep: s.t_depart, arr_base: s.base_arr, t_arr: s.t_land, turn: jetTurnAt(s.base_arr) }));
   let J = assignAircraft(jetTasks, baseVec, jetFerry, jetTurn);
   sectors.forEach((s, i) => { s.jet = jetTasks[i].ac; });
-  const tkTasks = sorties.map((s) => ({ dep_base: s.base, t_dep: s.depart, arr_base: s.base, t_arr: s.home, turn: v(k25.ground_turnaround_min) + (coldBase[s.base] ? deiceMin : 0) }));
-  const T = assignAircraft(tkTasks, baseVec, tankerFerry, v(k25.ground_turnaround_min));
+  const tkTasks = sorties.map((s) => ({ dep_base: s.base, t_dep: s.depart, arr_base: s.land_base ?? s.base, t_arr: s.home, turn: v(k25.ground_turnaround_min) + (coldBase[s.land_base ?? s.base] ? deiceMin : 0) }));
+  const shut = closures.length ? isClosed : null;
+  const T = assignAircraft(tkTasks, baseVec, tankerFerry, v(k25.ground_turnaround_min), shut);
   sorties.forEach((s, i) => { s.ac = tkTasks[i].ac; });
 
   lap('assign');
@@ -807,6 +900,7 @@ export function runNight(scIn, inputs, opts = {}) {
     }
     // failure handling, reused by the Monte Carlo (web/js/sim/montecarlo.js) through plan.failures
     failSim = (events, spareCounts, isClosed = () => false, commit = false) => {
+      const nearO = commit ? nearestOpen : (p) => nearest(p);
       const spareFree = bases.map(() => []); // times spares become free again at each base
       spareCounts.forEach((n, i) => { for (let q = 0; q < n; q++) spareFree[i].push(-1e18); });
       const outFlights = commit ? spareFlights : [];
@@ -817,22 +911,38 @@ export function runNight(scIn, inputs, opts = {}) {
         let k = s.n0 - 1;
         while (k < s.n1 && visits[k + 1] <= tFail) k++;
         const vecFail = k < s.n0 ? (e.vec || baseVec[s.base_dep]) : V[k];
-        const [abortBase] = nearest(vecFail);
+        const [abortBase] = nearO(vecFail, tFail);
         const dutyCap = on.crew ? dutyMin - preMin - postMin - v(crewC.return_allowance_min) : Infinity;
         const ll = toLatLon(vecFail);
         const fail = { sector: si, jet: s.jet, t: tFail, node: k, lat: ll[0], lon: ll[1], abort_base: abortBase, spares: [], missed_homes: 0, cause: e.cause || 'jet' };
+        if (e.eject) fail.eject = true;
+        if (e.grounded) { fail.grounded = true; fail.closed_base = s.base_dep; }
         res.failures.push(fail);
-        if (commit) s.failed = { t: tFail, node: k, abort_base: abortBase, t_land: tFail + m0.landT / 60 + Math.max(0, arcKm(vecFail, baseVec[abortBase]) - m0.landD / 1000) / vJ };
-        const take = (target, deadline) => {
+        if (commit && e.grounded) s.failed = { t: s.t_depart, node: s.n0, abort_base: s.base_dep, t_land: s.t_depart, grounded: true }; // it never took off
+        else if (commit && e.eject) s.failed = { t: tFail, node: Math.max(k, s.n0), abort_base: abortBase, t_land: tFail, ejected: true };
+        else if (commit) s.failed = { t: tFail, node: k, abort_base: abortBase, t_land: tFail + m0.landT / 60 + Math.max(0, arcKm(vecFail, baseVec[abortBase]) - m0.landD / 1000) / vJ };
+        const takeAt = (target, deadline, shutJ, T0) => {
           let best = null;
           spareFree.forEach((list, b) => list.forEach((free, q) => {
             if (free === Infinity) return;
             const d = arcKm(baseVec[b], target);
-            const launch = Math.max(tFail + (e.launch ?? v(sp.spare_launch_min)), free);
-            if (isClosed(b, launch)) return;
-            const arrive = Math.max(e.notBefore ?? -Infinity, launch + m0.toT / 60 + Math.max(0, d - m0.toD / 1000) / vJ);
+            const out = m0.toT / 60 + Math.max(0, d - m0.toD / 1000) / vJ;
+            let launch = Math.max(e.earliest ?? tFail + (e.launch ?? v(sp.spare_launch_min)), free);
+            if (e.earliest != null) launch = Math.max(launch, e.notBefore - out); // known in advance: leave in time to be there at the start
+            launch = Math.max(launch, T0);
+            if (shutJ(b, launch)) return;
+            const arrive = Math.max(e.notBefore ?? -Infinity, launch + out);
             if (arrive < deadline && (!best || arrive < best.arrive)) best = { b, q, launch, arrive, d };
           }));
+          return best;
+        };
+        const take = (target, deadline) => {
+          let best = null;
+          if (!commit || !orderT.length) best = takeAt(target, deadline, isClosed, -Infinity);
+          else for (let j = 0; j < stages.length; j++) {
+            best = takeAt(target, deadline, closedBy(stages[j]), stages[j]);
+            if (best && best.launch < (stages[j + 1] ?? Infinity)) break; // gone before the next order came
+          }
           if (best) spareFree[best.b][best.q] = Infinity; // busy until it lands (set below)
           return best;
         };
@@ -859,7 +969,7 @@ export function runNight(scIn, inputs, opts = {}) {
           const r1 = fly(spr, order, firstVec);
           if (r1.last === null) { spareFree[spr.b][spr.q] = spr.launch - 1e-9 < tFail + v(sp.spare_launch_min) ? -1e18 : spr.launch; return null; }
           const endNode = Math.min(r1.last, nN - 1);
-          const [bl, dl] = nearest(V[endNode]);
+          const [bl, dl] = nearO(V[endNode], r1.t);
           const tLand = r1.t + m0.landT / 60 + Math.max(0, dl - m0.landD / 1000) / vJ;
           const flight = { id: outFlights.length, sector: si, base: spr.b, land_base: bl, t_launch: spr.launch, t_join: spr.arrive, t_end: r1.t,
             t_land: tLand, from_node: order[0], to_node: r1.last, refuels: r1.refs, reverse: order.length > 1 && order[1] < order[0] };
@@ -883,8 +993,10 @@ export function runNight(scIn, inputs, opts = {}) {
           const f = launchSpare(V[a1], run.slice().reverse(), V[a1]) || launchSpare(V[a0], run, V[a0]);
           if (!f) for (const i of run) times[i - k] = -1; // nothing reaches this gap in time
         }
+        fail.behind_min = 0; // how much later than planned the late homes get their presents, at most
         for (const i of fwdOrder) {
           const t = times[i - k];
+          if (t > 0 && Number.isFinite(t)) fail.behind_min = Math.max(fail.behind_min, t - visits[i]);
           const ok = t > 0 && Number.isFinite(t);
           if (!ok) { res.missed += homesNode[i]; fail.missed_homes += homesNode[i]; }
           res.nodeTimes.set(i, ok ? t : NaN);
@@ -900,9 +1012,23 @@ export function runNight(scIn, inputs, opts = {}) {
       const events = [];
       sectors.forEach((s, si) => {
         const ft = (-Math.log(1 - rand()) / lam) * 60;
-        if (ft < s.t_end - s.t_start) events.push({ sector: si, t: s.t_start + ft });
+        if (ft < s.t_end - s.t_start) events.push({ sector: si, t: s.t_start + ft, known: s.t_start + ft });
       });
-      const r0 = failSim(events, spareAt, undefined, true);
+      // some failures end with the crew ejecting (own seed, so the failures themselves do not change)
+      if (TN && v(TN.ejections)) { const re = rng(v(TN.seed) + 1); for (const e of events) if (re() < v(sc.events.eject_share)) e.eject = true; }
+      events.push(...tankerEvents);
+      // departures from a closed base: the jet is stuck, a spare from an open base flies the sector
+      sectors.forEach((s, si) => {
+        const c = closureAt(s.base_dep, s.t_depart);
+        if (c) events.push({ sector: si, t: s.t_depart, earliest: c.known, notBefore: s.t_start, known: c.known, cause: c.cause, grounded: true });
+      });
+      // commander order: a jet in the air is called home and a spare finishes its sector
+      for (const o of orders) if (o.type === 'recall' && sectors[o.sector] && o.t < sectors[o.sector].t_end) events.push({ sector: o.sector, t: Math.max(o.t, sectors[o.sector].t_depart), known: o.t, cause: 'order' });
+      // one event per sector, the first to happen; answered in the order the planners learn of them
+      const first = new Map();
+      for (const e of events) { const q = first.get(e.sector); if (!q || e.t < q.t) first.set(e.sector, e); }
+      const todo = [...first.values()].sort((a, b) => a.known - b.known || a.sector - b.sector);
+      const r0 = failSim(todo, spareAt, isClosed, true);
       failures.push(...r0.failures);
       missedHomes += r0.missed;
     }
@@ -911,18 +1037,22 @@ export function runNight(scIn, inputs, opts = {}) {
   // a jet that failed is grounded for the rest of the night: re-plan the fleet; the extra jets come from the spares
   let replacementJets = 0;
   const scheduledJets = J.fleet.length;
-  if (failures.length) {
-    const tasks2 = sectors.map((s) => ({ dep_base: s.base_dep, t_dep: s.t_depart, arr_base: s.failed ? s.failed.abort_base : s.base_arr,
+  const flown = sectors.map((s, i) => i).filter((i) => !sectors[i].failed?.grounded); // sectors whose own jet took off
+  if (failures.length || closures.length) {
+    const tasks2 = flown.map((i) => sectors[i]).map((s) => ({ dep_base: s.base_dep, t_dep: s.t_depart, arr_base: s.failed ? s.failed.abort_base : s.base_arr,
       t_arr: s.failed ? s.failed.t_land : s.t_land, turn: s.failed ? 1e12 : jetTurnAt(s.base_arr) }));
-    J = assignAircraft(tasks2, baseVec, jetFerry, jetTurn);
-    sectors.forEach((s, i) => { s.jet = tasks2[i].ac; });
-    replacementJets = J.fleet.length - scheduledJets;
+    J = assignAircraft(tasks2, baseVec, jetFerry, jetTurn, shut);
+    sectors.forEach((s) => { if (s.failed?.grounded) s.jet = null; });
+    flown.forEach((i, q) => { sectors[i].jet = tasks2[q].ac; });
+    J.fleet.forEach((j) => { j.tasks = j.tasks.map((q) => flown[q]); });
+    failures.forEach((f) => { f.jet = sectors[f.sector].jet; });
+    replacementJets = Math.max(0, J.fleet.length - scheduledJets);
   }
   lap('spares');
   // ---- crews
   let crew = null;
   {
-    const flights = sectors.map((s) => ({ t_dep: s.t_depart, t_arr: s.failed ? s.failed.t_land : s.t_land, dep: s.base_dep, arr: s.failed ? s.failed.abort_base : s.base_arr }))
+    const flights = flown.map((i) => sectors[i]).map((s) => ({ t_dep: s.t_depart, t_arr: s.failed ? s.failed.t_land : s.t_land, dep: s.base_dep, arr: s.failed ? s.failed.abort_base : s.base_arr }))
       .concat(J.ferries.map((f) => ({ t_dep: f.t_dep, t_arr: f.t_arr, dep: f.from, arr: f.to })))
       .concat(spareFlights.map((f) => ({ t_dep: f.t_launch, t_arr: f.t_land, dep: f.base, arr: f.land_base })));
     const lim = on.crew ? dutyMin : Infinity;
@@ -931,7 +1061,7 @@ export function runNight(scIn, inputs, opts = {}) {
     const rideMin = c27 ? (a, b) => (a === b ? 0 : v(c27.board_min) + (arcKm(baseVec[a], baseVec[b]) / (v(c27.cruise_kmh) / 60))) : null;
     const copt = on.crew ? { restMin: v(crewC.min_rest_h) * 60, rideMin, returnWithinMin: 360 } : {};
     const jc = assignCrews(flights, lim, preMin, postMin, copt);
-    const tflights = sorties.map((s) => ({ t_dep: s.depart, t_arr: s.home, dep: s.base, arr: s.base }))
+    const tflights = sorties.map((s) => ({ t_dep: s.depart, t_arr: s.home, dep: s.base, arr: s.land_base ?? s.base }))
       .concat(T.ferries.map((f) => ({ t_dep: f.t_dep, t_arr: f.t_arr, dep: f.from, arr: f.to })));
     const tc = assignCrews(tflights, lim, preMin, postMin, copt);
     const longestFlight = Math.max(0, ...flights.map((f) => f.t_arr - f.t_dep), ...tflights.map((f) => f.t_arr - f.t_dep));
@@ -1030,17 +1160,29 @@ export function runNight(scIn, inputs, opts = {}) {
     }
   });
   const unvisited = Array.prototype.filter.call(visits, (x) => Number.isNaN(x)).length;
-  let minContact = m0.reserve, minLand = Infinity;
+  let minContact = m0.reserve, minLand = Infinity, minDivert = Infinity;
   for (const s of sectors) {
     for (const r of s.refuels) { const md = models[r.mode]; minContact = Math.min(minContact, r.fuelBefore - md.descFuel - md.joinFuel); }
-    minLand = Math.min(minLand, s.fuel_land);
+    if (!s.divert) minLand = Math.min(minLand, s.fuel_land); else minDivert = Math.min(minDivert, s.fuel_land);
   }
-  const loaded = sectors.reduce((a, s) => a + s.fuel_loaded, 0), transferred = req.reduce((a, r) => a + r.kg, 0);
+  const loaded = sectors.reduce((a, s) => a + s.fuel_loaded, 0), transferred = req.reduce((a, r) => a + r.kg, 0) + divertKg;
   const burned = sectors.reduce((a, s) => a + s.burned_total, 0), remaining = sectors.reduce((a, s) => a + s.fuel_land, 0);
+  // nothing may take off from or land at a base while it is closed
+  const closedUse = () => {
+    if (!closures.length) return 0;
+    let n = 0;
+    const ck = (b, t) => { if (isClosed(b, t)) n++; };
+    for (const i of flown) { const s = sectors[i]; ck(s.base_dep, s.t_depart); if (!s.failed) ck(s.base_arr, s.t_land); }
+    for (const k of sorties) { ck(k.base, k.depart); ck(k.land_base, k.home); }
+    for (const f of [...J.ferries, ...T.ferries]) ck(f.from, f.t_dep);
+    for (const f of spareFlights) ck(f.base, f.t_launch);
+    return n;
+  };
   const glideKm = Math.min(...models.map((m) => m.cycle.descent_km).filter((x) => x > 0), Infinity);
   const checks = {
     visits_outside_window: late, unvisited_nodes: unvisited, missed_homes: missedHomes,
-    min_fuel_at_contact_kg: fuelOn ? minContact : null, min_fuel_at_landing_kg: fuelOn ? minLand : null, reserve_kg: m0.reserve,
+    min_fuel_at_contact_kg: fuelOn ? minContact : null, min_fuel_at_landing_kg: fuelOn ? minLand : null, min_fuel_after_divert_kg: fuelOn && Number.isFinite(minDivert) ? minDivert : null,
+    flights_using_closed_base: closedUse(), reserve_kg: m0.reserve,
     fuel_conservation_rel_error: fuelOn ? Math.abs(loaded + transferred - (burned + remaining)) / (loaded + transferred) : 0,
     max_request_to_track_km: reqDist.length ? Math.max(...reqDist) : 0, descent_glide_km: glideKm, requests_beyond_glide: reqOver,
     tanker_min_fuel_left_kg: sorties.length ? Math.min(...sorties.map((s) => s.fuel)) : null,
@@ -1071,7 +1213,9 @@ export function runNight(scIn, inputs, opts = {}) {
     jet_ferry_fuel_kg: J.ferries.reduce((a, f) => a + m0.toFuel + m0.landFuel + Math.max(0, f.km - (m0.toD + m0.landD) / 1000) * burnKm0, 0),
     tanker_ferry_fuel_kg: T.ferries.reduce((a, f) => a + (f.minutes / 60) * v(k25.own_burn_kg_h), 0),
     homes: homesTotal, homes_delivered: deliveredHomes, missed_homes: missedHomes,
-    failures: failures.length, spare_flights: spareFlights.length,
+    failures: failures.filter((f) => f.cause === 'jet').length, spare_flights: spareFlights.length,
+    closures: closures.length, diversions: sectors.filter((s) => s.divert && !s.failed).length + sorties.filter((k) => k.divert).length, divert_topups: divertTopups, divert_topup_kg: divertKg,
+    grounded: sectors.length - flown.length, ejections: failures.filter((f) => f.eject).length,
     jet_crews: crew.jet_crews, tanker_crews: crew.tanker_crews, flight_elves: crew.jet_elves + crew.tanker_elves,
     sidestep_km: sidestepKm, turn_extra_km: turnKm, quiet_km: quietKm, release_dwell_min: dwellMin, wind_minutes_saved: windGain / 60,
     jet_turnaround_min: jetTurn, glider_flight_min: tf,
@@ -1087,10 +1231,27 @@ export function runNight(scIn, inputs, opts = {}) {
 
   // ---- Stage 6: support fleet
   const support = opts.support === false || !sc.support ? null : supportFleet({
-    sc, on, bases, baseVec, nearest, basesOut, sectors, visits, V, tracks: trackInfo, sorties, cands: inputs.cands, crew,
+    sc, on, bases, baseVec, nearest, basesOut, sectors, visits, plannedVisits, V, tracks: trackInfo, sorties, cands: inputs.cands, crew,
     regionName: (lat, lon) => ({ ARCTIC: 'Arctic', SOUTHERN: 'Southern Ocean', EUROPE: 'Europe', AFRICA: 'Africa', ATLANTIC: 'Atlantic', ASIA: 'Asia', INDIAN: 'Indian Ocean', AUSTRALIA: 'Australia', AMERICA: 'North America', SOUTHAMERICA: 'South America', PACIFIC: 'Pacific' })[region(lat, lon)],
     arcKm, slerp, unit, assignAircraft, assignCrews,
   });
+  // ---- rescues: the nearest HH-28 site, or an alert orbit that is up at the time, answers each ejection
+  const rescues = [];
+  if (support) for (const f of failures) {
+    if (!f.eject) continue;
+    const H = support.hh28, at = unit(f.lat, f.lon), kmMin = v(sc.support.hh28.cruise_kmh) / 60;
+    let best = null;
+    [...H.sites, ...H.orbits].forEach((q, i) => {
+      const orbit = i >= H.sites.length; if (orbit && (f.t < q.t_on || f.t > q.t_off)) return;
+      const km = arcKm(unit(q.lat, q.lon), at), eta = (orbit ? 0 : v(sc.support.hh28.launch_min)) + km / kmMin;
+      if (!best || eta < best.eta) best = { hh28: i, orbit, eta, km, lat: q.lat, lon: q.lon };
+    });
+    if (!best) continue;
+    const launch = f.t + (best.orbit ? 0 : v(sc.support.hh28.launch_min)), scene = f.t + best.eta, off = scene + v(TN.pickup_min);
+    const [hb, hd] = nearestOpen(at, off);
+    rescues.push({ sector: f.sector, t: f.t, at_lat: f.lat, at_lon: f.lon, crew: v(crewC.jet_crew), hh28: best.hh28, orbit: best.orbit, km: best.km, from_lat: best.lat, from_lon: best.lon,
+      t_launch: launch, t_scene: scene, t_pickup: off, home_base: hb, t_home: off + hd / kmMin, eta_min: best.eta });
+  }
   lap('support');
 
   // ---- the planned night in compact form, for logistics and the Monte Carlo (web/js/sim/logistics.js)
@@ -1103,7 +1264,7 @@ export function runNight(scIn, inputs, opts = {}) {
     sectors: sectors.map((s) => ({ t_depart: s.t_depart, t_start: s.t_start, t_end: s.t_end, t_land: s.t_land, n0: s.n0, n1: s.n1,
       base_dep: s.base_dep, base_arr: s.base_arr, window_end: s.window_end, group: s.group })),
     requests: req.map((r, i) => ({ sector: r.sector, t: r.t_contact, dur: r.dur, sortie: r.sortie, track: track[i] })),
-    sorties: sorties.map((x) => ({ base: x.base, depart: x.depart, arrive: x.arrive, leave: x.leave, home: x.home, track: x.track, transfer: x.transferred, own_burn: x.own_burn_kg })),
+    sorties: sorties.map((x) => ({ base: x.base, land_base: x.land_base ?? x.base, depart: x.depart, arrive: x.arrive, leave: x.leave, home: x.home, track: x.track, transfer: x.transferred, own_burn: x.own_burn_kg })),
     track_vec: trackInfo.map((t) => t.vec),
     visits: Float64Array.from(visits), homes: homesNode, node_vec: V,
   };
@@ -1120,13 +1281,14 @@ export function runNight(scIn, inputs, opts = {}) {
     sectors: sectors.map((s, i) => ({ id: i, jet: s.jet, group: s.group, off: s.off, n0: s.n0, n1: s.n1, base_dep: s.base_dep, base_arr: s.base_arr, window_end: s.window_end, reserve_min: s.reserve_min,
       t_depart: s.t_depart, t_start: s.t_start, t_end: s.t_end, t_back: s.t_back, t_land: s.t_land, length_km: s.length_km, refuels: s.refuels.length,
       pre: s.pre_topoff, post: s.post_refuel, fuel_land: s.fuel_land, transfer: s.transfer, homes: s.homes, x_start: s.x_start, x_end: s.x_end,
-      level: levelOf[i], failed: s.failed || null, segs: s.segs })),
-    requests: req.map((r, i) => ({ sector: r.sector, track: track[i], t: r.t_contact, dur: r.dur, kg: r.kg, kind: r.kind, sortie: r.sortie })),
-    sorties: sorties.map((s) => ({ id: s.id, ac: s.ac, track: s.track, base: s.base, depart: s.depart, arrive: s.arrive, leave: s.leave, home: s.home, contacts: s.contacts, transferred: s.transferred, hours: s.hours })),
+      level: levelOf[i], failed: s.failed || null, divert: s.divert || null, segs: s.segs })),
+    requests: req.map((r, i) => ({ sector: r.sector, track: track[i], t: r.t_contact, dur: r.dur, kg: r.kg, kind: r.kind, sortie: r.sortie,
+      off: !!(r.cancelled || (sectors[r.sector].failed && r.t_contact >= sectors[r.sector].failed.t)) })), // off: booked, but the jet or tanker never came
+    sorties: sorties.map((s) => ({ id: s.id, ac: s.ac, track: s.track, base: s.base, land_base: s.land_base ?? s.base, moved: s.moved || null, divert: s.divert || null, depart: s.depart, arrive: s.arrive, leave: s.leave, home: s.home, contacts: s.contacts, transferred: s.transferred, hours: s.hours })),
     jets: J.fleet.map((j) => ({ id: j.id, home: j.home, sectors: j.tasks })),
     tankers: T.fleet.map((j) => ({ id: j.id, home: j.home, sorties: j.tasks })),
     jet_ferries: J.ferries, tanker_ferries: T.ferries,
-    failures, spare_flights: spareFlights.map(({ start_vec, ...f }) => f),
+    failures, closures, rescues, orders, alert_sorties: alertSorties.map((a) => ({ ...a, sector: sectors.indexOf(a.sector) })), spare_flights: spareFlights.map(({ start_vec, ...f }) => f),
     visit: Float32Array.from(visits), delivered: Float32Array.from(delivered),
     totals, checks, base_objective_hours: pick.cost, time_base_utc: info.time_base_utc,
     seconds: (Date.now() - t0) / 1000, profile_ms: prof,

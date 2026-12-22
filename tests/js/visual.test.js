@@ -63,7 +63,11 @@ describe('ledger and feed on the full night', () => {
       /^SLEIGH \d+ REFUELING WITH MISTLETOE \d\d+$/, /^SLEIGH \d+ REFUEL COMPLETE, \d+\.\d T TRANSFERRED$/,
       /^SECTOR \d+ COMPLETE, [\d,]+ HOMES$/, /^SLEIGH \d+ ENGINE FAULT, RETURNING TO \S+$/,
       /^SLEIGH \d+ \(SPARE\) LAUNCHED TO COVER SECTOR \d+$/, /^\d+ SPARES LAUNCHED/, /^MILESTONE: [\d,]+ HOMES DELIVERED$/,
-      /^FIRST PRESENT DELIVERED/, /^LAST PRESENT DELIVERED, [\d,]+ HOMES IN ALL$/, /^SECTOR \d+: [\d,]+ HOMES MISSED THEIR WINDOW$/];
+      /^FIRST PRESENT DELIVERED/, /^LAST PRESENT DELIVERED, [\d,]+ HOMES IN ALL$/, /^SECTOR \d+: [\d,]+ HOMES MISSED THEIR WINDOW$/,
+      /^STORM FORECAST FOR \S+ AT \d\d:\d\dZ$/, /^\S+ CLOSED: (STORM|BY ORDER)\. (\d+ AIRCRAFT DIVERTING|REOPENS \d\d:\d\dZ)$/, /^\S+ REOPENED$/,
+      /^SECTOR \d+ JET HELD AT \S+: BASE CLOSED$/, /^\d+ JETS HELD AT \S+: BASE CLOSED \(\d\d:\d\dZ–\d\d:\d\dZ\)$/, /^SECTOR \d+ BEHIND SCHEDULE, (\d+ H )?\d+ MIN$/,
+      /^SLEIGH \d+: CREW EJECTION \d+°[NS] \d+°[EW]\. GUARDIAN \d+ (CALLED|DIVERTED), ETA (\d+ H )?\d+ MIN$/, /^GUARDIAN \d+ (LAUNCHED|LEFT ITS ALERT ORBIT), [\d,]+ KM TO GO$/,
+      /^ALERT KC-25 LAUNCHED FROM \S+ TO TOP UP SLEIGH \d+, \d+\.\d T$/, /^GUARDIAN \d+ ON SCENE$/, /^GUARDIAN \d+: 2 CREW ABOARD, BOUND FOR \S+$/, /^MISTLETOE \d\d+ LAUNCHED FROM \S+, \S+ CLOSED$/, /^SLEIGH \d+ (TANKER LATE|RECALLED BY ORDER), RETURNING TO \S+$/];
     for (const e of F) {
       expect(T.some((r) => r.test(e.text)), e.text).toBe(true);
       expect(['info', 'caution', 'warning']).toContain(e.level);
@@ -71,7 +75,10 @@ describe('ledger and feed on the full night', () => {
       if (e.target?.kind === 'tanker') expect(E.tankers.some((j) => j.id === e.target.id)).toBe(true);
     }
     for (let i = 1; i < F.length; i++) expect(F[i].t).toBeGreaterThanOrEqual(F[i - 1].t);
-    expect(F.filter((e) => e.kind === 'fault').length).toBe(E.failures.length);
+    expect(F.filter((e) => ['fault', 'eject'].includes(e.kind)).length).toBe(E.totals.failures);
+    expect(F.filter((e) => e.kind === 'eject').length).toBe(E.rescues.length);
+    expect(F.filter((e) => e.kind === 'closed').length).toBe(E.closures.length);
+    expect(F.filter((e) => e.kind === 'closed').reduce((a, e) => a + e.diverting, 0)).toBe(E.totals.diversions);
   });
   it('milestones land when the counter passes them', () => {
     for (const e of F.filter((x) => x.kind === 'milestone')) {

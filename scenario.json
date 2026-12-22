@@ -1570,6 +1570,12 @@
     }
   },
   "events": {
+    "tonight": {
+      "storms": { "value": true, "unit": "", "note": "Storms close bases tonight, with the same chances and lengths as the Monte Carlo below (needs the weather and spares layers)." },
+      "ejections": { "value": true, "unit": "", "note": "Some of tonight's jet failures end in an ejection and a rescue, with the same share as the Monte Carlo." },
+      "seed": { "value": 2, "unit": "", "note": "Seed for tonight's storms and ejections. Chosen by hand from seeds 1-24 so the default night has storms and a rescue to watch: an eventful night, not a typical one." },
+      "pickup_min": { "value": 20, "unit": "min", "note": "HH-28 time on scene to hoist the crew aboard (estimate; range 10-40 min)." }
+    },
     "runs": {
       "value": 500,
       "unit": "",
@@ -1848,5 +1854,6 @@
       "unit": "deg",
       "note": "Boom angle below the tanker at contact (estimate; booms work at about 20-40 deg)."
     }
-  }
+  },
+  "orders": { "value": [], "unit": "", "note": "Commander orders given during the night: {type: close|storm, base, hours, t} or {type: recall, sector, t}; t in minutes after time_base_utc. Added from the app; empty by default." }
 }

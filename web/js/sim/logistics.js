@@ -82,6 +82,7 @@ export function logistics(E, sc, cands, candDeg = 0.25) {
   // ------------------------------------------------ flights by aircraft, for parking, bays and fuel draws
   const flights = []; // { kind, ac, dep, arr, t_dep, t_arr, special_kg, jet_kg }
   E.sectors.forEach((s) => {
+    if (s.failed?.grounded) return; // stuck at a closed base: a spare flies it
     const arr = s.failed ? s.failed.abort_base : s.base_arr, tArr = s.failed ? s.failed.t_land : s.t_land;
     flights.push({ kind: 'sr72s', ac: `J${s.jet}`, dep: s.base_dep, arr, t_dep: s.t_depart, t_arr: tArr, special_kg: P.usable_kg, jet_kg: 0 });
   });
@@ -89,8 +90,9 @@ export function logistics(E, sc, cands, candDeg = 0.25) {
   for (const f of E.spare_flights) flights.push({ kind: 'sr72s', ac: `S${f.id}`, dep: f.base, arr: f.land_base, t_dep: f.t_launch, t_arr: f.t_land, special_kg: P.usable_kg, jet_kg: 0, spare: true });
   E.sorties.forEach((so, i) => {
     const p = P.sorties[i];
-    flights.push({ kind: 'kc25', ac: `T${so.ac}`, dep: so.base, arr: so.base, t_dep: so.depart, t_arr: so.home, special_kg: p.transfer, jet_kg: p.own_burn, contacts: so.contacts });
+    flights.push({ kind: 'kc25', ac: `T${so.ac}`, dep: so.base, arr: so.land_base ?? so.base, t_dep: so.depart, t_arr: so.home, special_kg: p.transfer, jet_kg: p.own_burn, contacts: so.contacts });
   });
+  (E.alert_sorties || []).forEach((a, i) => flights.push({ kind: 'kc25', ac: `A${i}`, dep: a.base, arr: a.base, t_dep: a.depart, t_arr: a.home, special_kg: a.kg, jet_kg: a.own_burn_kg, contacts: 1 }));
   const kcBurn = v(sc.tankers.kc25.own_burn_kg_h);
   for (const f of E.tanker_ferries) flights.push({ kind: 'kc25', ac: `T${f.ac}`, dep: f.from, arr: f.to, t_dep: f.t_dep, t_arr: f.t_arr, special_kg: 0, jet_kg: (f.minutes / 60) * kcBurn, ferry: true });
   if (S) {

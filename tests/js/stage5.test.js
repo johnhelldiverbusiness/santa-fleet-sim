@@ -124,6 +124,6 @@ describe('engine runs (all layers and Stage 4 only)', () => {
     expect(T.jets + T.jet_spares).toBe(T.jets_total);
     expect(all.bases.reduce((a, b) => a + b.departures, 0)).toBe(T.sectors);
     expect(all.bases.reduce((a, b) => a + b.tanker_sorties, 0)).toBe(T.tanker_sorties);
-    expect(all.requests.reduce((a, r) => a + r.kg, 0)).toBeCloseTo(T.special_fuel_transferred_kg, 3);
+    expect(all.requests.reduce((a, r) => a + r.kg, 0) + all.totals.divert_topup_kg).toBeCloseTo(T.special_fuel_transferred_kg, 3);
   });
 });

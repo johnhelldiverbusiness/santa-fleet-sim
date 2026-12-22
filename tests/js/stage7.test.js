@@ -47,8 +47,8 @@ describe('the full night: logistics', () => {
   it('fuel drawn at the bases equals what the aircraft use: every SR-72S departure fills up, tankers carry their offload', () => {
     const L = E.logistics, P = E.plan;
     const special = L.bases.reduce((a, b) => a + b.fuel.special.need_kg, 0);
-    const departures = E.sectors.length + E.jet_ferries.length + E.spare_flights.length;
-    const transfer = E.sorties.reduce((a, s) => a + s.transferred, 0);
+    const departures = E.sectors.length - E.totals.grounded + E.jet_ferries.length + E.spare_flights.length;
+    const transfer = E.sorties.reduce((a, s) => a + s.transferred, 0) + E.totals.divert_topup_kg;
     expect(special).toBeCloseTo(departures * P.usable_kg + transfer, -1);
   });
   it('every base starts with enough fuel or is topped up, and stock never goes negative', () => {

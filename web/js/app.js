@@ -49,7 +49,10 @@ async function main() {
   initScreen(); keepCP437(document.body);
   setMonitor(new URLSearchParams(location.search).get('monitor') || localStorage.getItem('osn.monitor') || 'ega');
   booting = startBoot({ mode: new URLSearchParams(location.search).get('boot') });
-  const step = (k, p) => p.then((x) => { booting.step(k); return x; }, (e) => { booting.fail(k); throw e; });
+  const num = (x) => Number(x).toLocaleString('en-US');
+  const FACT = { records: (d) => `${num(d.meta.count)} RECORDS  ${d.meta.zones.length - 1} TIME ZONES`, routes: ([a, b]) => `${num(a.cols.lat.length)} DELIVERY POINTS  ${num(b.cols.lat.length)} RELEASE LANE POINTS`,
+    engine: (r) => `${r.sectors.length} SECTORS  ${r.totals.jets_scheduled} JETS  ${r.totals.tankers + (r.logistics?.supply.support_tankers || 0)} TANKERS  ${r.bases.length} BASES` };
+  const step = (k, p) => p.then((x) => { booting.step(k, FACT[k]?.(x)); return x; }, (e) => { booting.fail(k); throw e; });
   [sc, data, [routes3, routesLanes]] = await Promise.all([step('scenario', loadScenario().then((x) => { booting.scenario(x); return x; })), step('records', loadRecords()), step('routes', Promise.all([loadRoutes('routes'), loadRoutes('routes_lanes')]))]);
   routes = routes3;
   $('s-mult').value = sc.households.santa_visit_share_global_multiplier.value;

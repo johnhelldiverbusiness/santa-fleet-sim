@@ -12,7 +12,7 @@
 </script>
 </head>
 <body>
-<div id="boot" aria-live="off"><pre id="boot-text"></pre><canvas id="boot-title" hidden></canvas><div id="boot-foot"><button id="boot-sound">S = Sound on</button><button id="boot-skip">Any key = Skip</button></div></div>
+<div id="boot" aria-live="off"><pre id="boot-text"></pre><div id="boot-box" hidden><div class="bb-class">TOP SECRET</div><div class="bb-name">SILENT NIGHT</div><div>Mission Control System</div><div class="bb-row"><span>Release 4.2</span><span>Terminal 07</span></div><div>North Pole Operations Center</div><div id="boot-status">Starting</div></div></div>
 <div id="banner" role="banner">TOP SECRET <span class="sep">//</span> NORTH POLE EYES ONLY<span class="tail"> <span class="sep">//</span> OPERATION SILENT NIGHT</span></div>
 <div id="status-row"><span id="m-clock">-</span><span id="m-local"></span><span id="m-done"></span></div>
 <main id="app" data-page="1">
@@ -230,7 +230,7 @@
         <button id="fx-bloom" aria-pressed="true" title="Phosphor glow">Glow</button>
         <button id="fx-motion" aria-pressed="false" title="No flicker, blinking or automatic camera moves">Calm</button>
         <button id="fx-sound" aria-pressed="false" title="PC speaker: one square-wave voice">Speaker</button></div>
-      <div class="btn-row"><span class="lbl">Boot</span><button id="b-reboot">Play the start-up again</button></div></section>
+      <div class="btn-row"><span class="lbl">Boot</span><button id="b-reboot">Show the start-up log</button></div></section>
     <section><h2>Scenario</h2>
       <div class="actions"><button id="b-save">Save scenario</button><label class="file-btn"><input type="file" id="b-load" accept="application/json,.json"> Load scenario</label><button id="b-reset">Reset</button><button id="b-export">Print summary (PNG)</button></div>
       <p class="hint" id="m-status" role="status"></p></section>

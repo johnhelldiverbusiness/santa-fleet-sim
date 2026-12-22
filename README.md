@@ -76,8 +76,9 @@ open http://localhost:8765/web/
 11. **80s pass and tonight's events** — done. Current look and controls (this replaces the layout described in 9 and 10):
    - The whole page is one EGA text screen: 8x14 IBM characters, 16 colors, scanlines and dot mask over everything.
      Ten pages on **F1-F10** (globe, tonight, feed, fleet, events, logistics, realism, tracker, checks, setup).
-   - **Start-up**: memory count, NP-DOS, directory, modem dial-in, then the title screen. Any key skips it, S turns the
-     speaker on. `?boot=0` skips it, `?boot=1` forces it; SETUP can play it again.
+   - **Start-up**: a terminal logon (it fills itself in), then a system log of the real files being loaded with their
+     sizes and counts, then a small program box for about a second, then the program. Any key skips it. The log shows
+     once per browser session. `?boot=0` leaves it out, `?boot=1` always shows it; SETUP can show it again.
    - **Command line**: type `HELP`. Examples: `GOTO SLEIGH 214`, `TRACK LISBON`, `STATUS FOB-MEX-1`, `TIME 25 02:00`,
      `CLOSE FOB-MEX-1 6`, `CANCEL`, `SHOW HEAT`, `MONITOR AMBER`.
    - **Events and orders** (F5): storms that close bases, diversions, jet failures, an ejection and its rescue. You can

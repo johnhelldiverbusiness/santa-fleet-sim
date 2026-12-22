@@ -193,15 +193,15 @@ body.no-fx + #tube { display: none; }
 body.reduce-motion *, body.reduce-motion + #tube { animation: none !important; }
 
 /* ---- start-up */
-#boot { position: absolute; inset: 0; z-index: 100; background: #000; color: var(--lgrey); padding: 14px 16px; overflow: hidden; }
+#boot { position: absolute; inset: 0; z-index: 100; background: #000; color: var(--lgrey); padding: 14px 16px; overflow: hidden; cursor: default; }
 #boot pre { white-space: pre; }
-#boot .w { color: var(--white); } #boot .y { color: var(--yellow); } #boot .r { color: var(--lred); } #boot .g { color: var(--lgreen); } #boot .c { color: var(--lcyan); }
-#boot .cur { animation: blink 0.53s steps(1) infinite; }
-#boot-title { position: absolute; inset: 0; margin: auto; width: 640px; height: 350px; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
-#boot-foot { position: absolute; right: 16px; bottom: 14px; display: flex; gap: 8px; }
-#boot-foot button { color: var(--dgrey); }
-#boot.on::before { content: ""; position: absolute; inset: 0; z-index: 2; background: #000; animation: tube-on 0.7s steps(8) forwards; }
-@keyframes tube-on { 0% { clip-path: inset(0); background: #000; } 40% { clip-path: inset(49.6% 0); background: var(--white); } 100% { clip-path: inset(50% 0); background: var(--white); } }
+#boot pre.cur::after { content: "_"; animation: blink 0.53s steps(1) infinite; }
+/* the program box: one thin frame, the name, one status line */
+#boot-box { position: absolute; left: 50%; top: 50%; width: 336px; height: 168px; margin: -84px 0 0 -168px; border: 1px solid var(--lgrey); padding: 0 16px; display: flex; flex-direction: column; }
+#boot-box .bb-class { margin: 0 -16px 28px; padding: 0 16px; background: var(--lgrey); color: #000; text-shadow: none; }
+#boot-box .bb-name { font-size: 28px; line-height: 28px; color: var(--white); }
+#boot-box .bb-row { display: flex; justify-content: space-between; margin-top: 14px; }
+#boot-status { margin: auto -16px 0; padding: 0 16px; border-top: 1px solid var(--lgrey); height: 15px; }
 
 /* ---- aircraft page */
 #modes { position: absolute; left: 0; top: 0; z-index: 3; background: #000; display: flex; flex-wrap: wrap; }

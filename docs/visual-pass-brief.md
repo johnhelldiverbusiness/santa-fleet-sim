@@ -1,7 +1,7 @@
 # Visual pass brief (deferred)
 
 The user pasted this on 2026-12-21, during Stage 4, and chose to run it **after Stages 5–9 are done**.
-Status: not started. Full text below, as pasted.
+Status: done (2026-12-21), then reworked for accurate mid-1980s EGA; see ASSUMPTIONS.md. Full text below, as pasted.
 
 ---
 

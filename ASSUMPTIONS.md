@@ -229,7 +229,7 @@ Headline results quoted here are from the baseline run of `pipeline/build_homes.
 
 - **Dedicated: 79 jets.** One jet per sector, no reuse. This is the Stage 3 headline.
 - **Reuse: 28 jets.** A jet that finishes its sector can start a later one, assuming repositioning
-  takes no time. This is a lower bound; Stage 4 adds transit, refuelling and turnaround.
+  takes no time. This is a lower bound; Stage 4 adds transit, refueling and turnaround.
 - **Floor: 26 jets.** Each group's jet-hours spread evenly across its window, at the busiest moment.
 - Total work: 392 jet-hours at Mach 6.
 
@@ -270,7 +270,7 @@ Code: `pipeline/fuel.py` (aircraft model), `pipeline/build_fleet.py` (sectors, t
 - A full tank lasts 60 min at Mach 6, against about 2 h for the SR-71 at Mach 3.2: twice the speed costs roughly
   twice the fuel per second and the tank is about the same size.
 
-### A18. Refuelling cycle (`refuel.*`, brief: Mach 0.8 at about 7,600 m, 10 min hookup)
+### A18. Refueling cycle (`refuel.*`, brief: Mach 0.8 at about 7,600 m, 10 min hookup)
 
 Modelled with energy height E = h + V²/2g, so speed and altitude trade honestly:
 - **Glide down** from Mach 6 / 24 km to Mach 0.8 / 7.6 km at idle (5% of cruise burn), glide L/D 6:
@@ -282,7 +282,7 @@ Modelled with energy height E = h + V²/2g, so speed and altitude trade honestly
   20.6 min, 1,466 km, 11.4 t. This is the expensive part: kinetic energy at Mach 6 is
   1.6 MJ/kg of aircraft.
 - **Total: 50.7 min away from the route.** After the climb the jet has 28.6 t, enough for
-  39.6 min of Mach 6 delivery before the next bingo. So jets spend more time refuelling than delivering.
+  39.6 min of Mach 6 delivery before the next bingo. So jets spend more time refueling than delivering.
 - Bingo fuel = reserve + glide + join fuel = 4.9 t.
 - Simplification: the excursion leaves the route at a point and rejoins at the same point; the glide out (1,056 km) and
   climb back (1,466 km) cover the trip to the tanker track and back. Deliveries pause during it.
@@ -317,14 +317,14 @@ Modelled with energy height E = h + V²/2g, so speed and altitude trade honestly
 
 ## Stage 4 results
 
-- **SR-72S: 89 jets** for 140 sectors (Stage 3: 79). Re-cutting with refuelling takes 79 sectors to 140, because
-  refuelling eats 438 of 943 jet-hours; bases with repositioning bring the fleet back down to 89.
+- **SR-72S: 89 jets** for 140 sectors (Stage 3: 79). Re-cutting with refueling takes 79 sectors to 140, because
+  refueling eats 438 of 943 jet-hours; bases with repositioning bring the fleet back down to 89.
 - **KC-25: 271 tankers** flying 318 sorties to 135 tracks.
 - **518 refuels** (3.7 per sector, max 5); 38 of them are needed just to get home.
 - **Fuel:** 5.6 kt special fuel loaded on the ground, 19.1 kt passed by tankers,
   22.9 kt burned on sectors and 2.9 kt on repositioning. Tankers burn 7.6 kt of their own jet fuel, plus 1.6 kt repositioning.
 - These are from `pipeline/build_fleet.py`. The in-browser engine (Stage 5) reproduces them with only the
-  refuelling layer on: 89 jets, 277 tankers (+2%: tie-breaks in track clustering), tested in `tests/js/stage5.test.js`.
+  refueling layer on: 89 jets, 277 tankers (+2%: tie-breaks in track clustering), tested in `tests/js/stage5.test.js`.
 
 ### Stage 4 hand checks
 
@@ -387,7 +387,7 @@ shows each one's share of the fleet. Inputs: `pipeline/build_inputs.py` (base ca
 - Duty ≤ 12 h including 60 min preflight and 30 min debrief (brief; real military limits are 12–16 h basic crew).
 - Two elves per SR-72S, three per KC-25 (estimate). Sectors, tanker sorties and repositioning flights are cut to fit.
 
-### A26. Refuelling overhead (layer 6) — Stage 4 model, with booked transfers
+### A26. Refueling overhead (layer 6) — Stage 4 model, with booked transfers
 
 - Each refuel books what the jet actually needs, at the boom rate. Switching between fast and quiet cruise refuels first
   if the change would drop the jet below the new condition's bingo fuel.
@@ -437,7 +437,7 @@ shows each one's share of the fleet. Inputs: `pipeline/build_inputs.py` (base ca
 | + Sonic booms (slow down) | 368 | 0 | 0 | 970 |
 | + Heat | 374 | 0 | 0 | 972 |
 | + Crew | 374 | 0 | 0 | 1,266 |
-| + Refuelling | 387 | 0 | 157 | 1,809 |
+| + Refueling | 387 | 0 | 157 | 1,809 |
 | + Weather | 385 | 0 | 158 | 1,824 |
 | + Airspace | 385 | 0 | 158 | 1,829 |
 | + Spares (incl. planning reserve) | 435 | 131 | 199 | 1,925 |
@@ -517,7 +517,7 @@ Comparisons with real aircraft were looked up (sources at the end of this sectio
 
 ### A35. HH-28 Guardian — search and rescue (`support.hh28`)
 
-- Real: V-22 Osprey cruise 241-266 kt (446-493 km/h), probe refuelling, 5 h or more with auxiliary tanks. Brief: 500 km/h, 3 h response.
+- Real: V-22 Osprey cruise 241-266 kt (446-493 km/h), probe refueling, 5 h or more with auxiliary tanks. Brief: 500 km/h, 3 h response.
 - Reach = 500 km/h × (3 h − 15 min to launch) = **1,375 km**.
 - Model: greedy set cover of every route point and transit leg by standby sites chosen from the bases and land cells
   (bases slightly preferred), 2 HH-28s per site (one on alert, one backup; estimate). Points no land site can reach
@@ -718,7 +718,7 @@ and `events.*`.
 
 ## Stage 8 — Aircraft viewer
 
-Code: `web/viewer.html`, `web/js/viewer/models.js` (models), `web/js/viewer/viewer.js` (scene, cards, refuelling view).
+Code: `web/viewer.html`, `web/js/viewer/models.js` (models), `web/js/viewer/viewer.js` (scene, cards, refueling view).
 Each model is built near its real proportions and then fitted exactly to the length, span and height below (the fit
 changes no axis by more than 15%). Fleet sizes on the cards come from a run of the night in the viewer's own worker.
 
@@ -738,7 +738,7 @@ changes no axis by more than 15%). Fleet sizes on the cards come from a run of t
 - Person 1.75 m; elf 1.2 m (magic); reindeer 1.9 m long, 1.1 m at the shoulder (real: 1.6–2.1 m, 0.85–1.35 m).
 - Boom 14 m from pivot to nozzle at contact, 30° below the tanker (estimate: the KC-135 fact sheets give the aircraft,
   not the boom; booms work at about 20–40°). The SR-72S receptacle is on the spine behind the cockpit, as on the SR-71.
-- The refuelling card uses the Stage 4 cycle: 14.8 min glide, 5 min join, 10.3 min on the boom passing 37 t at
+- The refueling card uses the Stage 4 cycle: 14.8 min glide, 5 min join, 10.3 min on the boom passing 37 t at
   3,600 kg/min, 20.6 min climb: 50.7 min.
 
 ### Stage 8 checks
@@ -748,7 +748,7 @@ changes no axis by more than 15%). Fleet sizes on the cards come from a run of t
 - Hand check: boom tip offset = (−L cos a, −L sin a) from the pivot, against the model's tip position (exact).
 - Hand check: SR-72S true air speed at Mach 6 and 24,000 m = 6 × 297.7 m/s = 6,431 km/h (card) — the speed of sound
   from the standard atmosphere at 24 km, as tested in Stage 1.
-- Browser: no errors; whole line in view; clicking a model or card focuses it; refuelling view and goggles work.
+- Browser: no errors; whole line in view; clicking a model or card focuses it; refueling view and goggles work.
 
 ## Stage 9 — Dashboard and polish
 
@@ -807,7 +807,7 @@ totals use it. The model has three flight-deck seats' worth of windows; the card
 - **Globe:** a flat EGA map (blue sea, green land, light grey ice, black and dark green at night, yellow city-light
   dots), dark-grey borders, the midnight band as a dithered brown fill with a yellow outline on the zone borders,
   open-window shading in dithered cyan; a dithered green aurora around 67° N; hexagon base markers whose rings blink
-  with departures and landings within ±10 min; refuelling arcs from each tanker to the jet in contact; C-27 shuttle
+  with departures and landings within ±10 min; refueling arcs from each tanker to the jet in contact; C-27 shuttle
   arcs; routes shown only while they are being flown (light grey) or done (dark grey).
 - **Call signs, the same on every page and in the feed:** SR-72S `SLEIGH 101` up (engine jet id + 100; spare flights
   numbered after the fleet), KC-25 `MISTLETOE 01`, E-25 `POLARIS 1`, RQ-24 `SNOWGLOBE 01`, Tinsel `TINSEL 001`,
@@ -816,7 +816,7 @@ totals use it. The model has three flight-deck seats' worth of windows; the card
   time. The night runs from the first window opening (22:00 at UTC+14 = 08:00Z on 24 Dec, Kiritimati) to the last
   inhabited window closing (05:00 at UTC−11 = 16:00Z on 25 Dec). UTC−12 (Baker and Howland Islands) closes an hour later
   at 17:00Z but has no homes. Both come from the time-zone data, and both are tested.
-- **Alert feed:** built only from the simulation's own events (sector launches, tankers on station, refuelling
+- **Alert feed:** built only from the simulation's own events (sector launches, tankers on station, refueling
   contacts and fuel passed, sector completions with their homes, engine faults, spare launches, first and last
   present, milestones every 100 million homes, missed windows) with fixed message templates. Three or more of the same
   launch or arrival within 15 min are grouped ("6 AIRCRAFT LAUNCHED FROM FOB-IDN-1 (11:56Z–11:57Z)"). Clicking a line
@@ -853,3 +853,37 @@ totals use it. The model has three flight-deck seats' worth of windows; the card
   - The night is 32 h: 22:00 at UTC+14 to 05:00 at UTC−11 is (14 − (−11)) h + 7 h = 32 h.
   - The midnight band at 08:00Z sits at UTC−8: local = 08:00 − 8 h = 00:00.
   - HH-28 rotor: disc radius × the fit scale = 11.5 m across.
+
+## Tonight's events and the 80s pass
+
+### A46. Tonight's storms and ejections (`events.tonight`)
+- The displayed night now includes storm closures and ejections, drawn with the same rates as the Monte Carlo (A43) from
+  one seed. **Seed 2 was picked by hand** from seeds 1-24 because it gives an eventful night; it is not a typical draw.
+  All 24 seeds end with 0 missed homes.
+- With seed 2: 3 bases close (FOB-MRT-1, FOB-RUS-2, FOB-NGA-1), 15 diversions, 2 top-ups in the air for diverted jets,
+  13 jets held on the ground, 10 jets lost to the sector (1 crew ejects and is rescued), 23 of 132 spares fly, 0 homes
+  missed. Before this change the displayed night had 10 failures and 11 spares used.
+- `pickup_min` = 20: minutes for an HH-28 to find and lift a crew. Estimate, range 10-40.
+- The Monte Carlo and the layer breakdown do not use this seed, so the chance of a perfect night is unaffected.
+
+### A47. Orders (`orders`)
+- An order takes effect at the simulated time it is given. Decisions are made in stages, so nothing before an order
+  changes. Storms are known to planners only from their forecast.
+
+### A48. Fleet totals
+- One total everywhere: tankers include the 22 for support aircraft; C-26 is the larger of the airlift and top-up needs.
+
+### A49. Towns (tracker)
+- Natural Earth 1:10m populated places, public domain, 7,342 towns. The answer is for the most populated record in the
+  town's own 0.25° map square (or the nearest square with homes); it is not a per-house time.
+
+### What the display does and does not copy
+- Copied: 16-color EGA palette, IBM EGA 8x14 characters, one square-wave speaker voice, text-mode controls, dot mask,
+  scanlines, green and amber one-color monitors.
+- Not copied: EGA's 640 x 350 pixels were taller than wide on a 4:3 screen; here pixels are square and the grid grows
+  with the window. The glass is drawn flat (no curvature). Motion runs at the browser's frame rate, far faster than a PC
+  of the time could draw this globe.
+
+### Checks
+- Vitest 128 and pytest 38 pass. In headless Chrome at 1600x913 and 1280x720: no page errors, no outside requests, no
+  characters outside the IBM set. 60 frames a second at 1600x913 while playing at 1,000x.

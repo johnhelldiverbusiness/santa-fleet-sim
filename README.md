@@ -8,7 +8,7 @@ A physics-grounded mission-planning tool that happens to be about Santa. Every t
 - `scenario.json` — all tunables
 - `ASSUMPTIONS.md` — each assumption, value, source, low/high range, sensitivity
 - `pipeline/` — Python data step (population, age, time zones → homes per cell)
-- `web/` — the app (plain ES modules, Three.js from a CDN, no build step)
+- `web/` — the app (plain ES modules, Three.js in `web/vendor/three`, no build step, no internet needed)
 - `tests/` — pytest (`tests/*.py`) and Vitest (`tests/js/*.test.js`)
 - `data/raw/` — downloaded source data (not committed); `data/processed/` — intermediate outputs
 
@@ -25,7 +25,8 @@ npm install
 .venv/bin/python pipeline/build_homes.py
 .venv/bin/python pipeline/build_tz_grid.py   # Stage 2: UTC offset per cell
 .venv/bin/python pipeline/build_routes.py    # Stage 3: clusters, routes, sectors, fleet
-.venv/bin/python pipeline/build_fleet.py     # Stage 4: fuel, refuelling, tanker tracks, bases, schedules (reference)
+.venv/bin/python pipeline/build_fleet.py     # Stage 4: fuel, refueling, tanker tracks, bases, schedules (reference)
+.venv/bin/python pipeline/build_places.py    # town names for the Santa tracker (Natural Earth)
 .venv/bin/python pipeline/build_inputs.py    # Stage 5: base candidates, airline corridors, GFS winds (needs internet, ~5 min)
 
 # tests
@@ -46,9 +47,9 @@ open http://localhost:8765/web/
 3. **Routes** — done: 0.5° delivery clusters, nearest-neighbor + 2-opt tours per UTC offset, one sector per jet,
    fleet from route length and speed (79 dedicated, 28 with reuse), jets and trails on the globe, delivery counters
 4. **Fuel and tankers** — done: SR-72S fuel model calibrated on the SR-71, 50.7 min refuel cycle, 135 tanker tracks,
-   30 forward bases from the optimiser, 89 jets and 271 tankers, jets, tankers and bases clickable on the globe
+   30 forward bases from the optimizer, 89 jets and 271 tankers, jets, tankers and bases clickable on the globe
 5. **Realism layers** — done: the night runs in the browser (Web Worker) with nine toggles (present release,
-   sonic booms a/b, heat, crew, refuelling, weather, airspace, spares, reindeer) and a fleet breakdown per layer.
+   sonic booms a/b, heat, crew, refueling, weather, airspace, spares, reindeer) and a fleet breakdown per layer.
    URL options: `?realism=all` or `?realism=refuel,crew` and `&boom=magic`
 6. **Support fleet** — done: E-25 command (moving regions with controller capacity), RQ-24 scouting routes,
    Tinsel relay double cover, C-26 pre-season airlift, HH-28 rescue sites and alert orbits (every route point within
@@ -58,7 +59,7 @@ open http://localhost:8765/web/
    season timeline, cost in cookies; random events with responses and a Monte Carlo (500 nights + spare search for 99.9%)
 8. **Aircraft viewer** — done: `web/viewer.html`, all eight aircraft as simple models at true scale (fitted to
    `viewer.*` in `scenario.json`) with a person, an elf and Rudolph; spec cards (job, size, speed, range, crew, fleet
-   from tonight's simulation); a refuelling view with the boom hooked up and night-vision goggles for the IR beacon.
+   from tonight's simulation); a refueling view with the boom hooked up and night-vision goggles for the IR beacon.
    URL options: `viewer.html?view=refuel`, `?realism=all`
 9. **Dashboard and polish** — done: mission tiles (homes, fleets, elves, fuel, chance of a perfect night, cookies),
    live tiles for aircraft on the ground (cooling, servicing, parked), ground crew at work and regions that missed
@@ -72,3 +73,16 @@ open http://localhost:8765/web/
    aircraft, aurora, blinking hex bases, refuel and shuttle arcs, optional sound; rebuilt aircraft models with
    working parts, IR-only lights, low-vis markings, UV-only candy-cane stripes, and the original sleigh. No simulation
    numbers changed. Details and checks: ASSUMPTIONS.md, "Visual pass".
+11. **80s pass and tonight's events** — done. Current look and controls (this replaces the layout described in 9 and 10):
+   - The whole page is one EGA text screen: 8x14 IBM characters, 16 colors, scanlines and dot mask over everything.
+     Ten pages on **F1-F10** (globe, tonight, feed, fleet, events, logistics, realism, tracker, checks, setup).
+   - **Start-up**: memory count, NP-DOS, directory, modem dial-in, then the title screen. Any key skips it, S turns the
+     speaker on. `?boot=0` skips it, `?boot=1` forces it; SETUP can play it again.
+   - **Command line**: type `HELP`. Examples: `GOTO SLEIGH 214`, `TRACK LISBON`, `STATUS FOB-MEX-1`, `TIME 25 02:00`,
+     `CLOSE FOB-MEX-1 6`, `CANCEL`, `SHOW HEAT`, `MONITOR AMBER`.
+   - **Events and orders** (F5): storms that close bases, diversions, jet failures, an ejection and its rescue. You can
+     give orders yourself; the rest of the night is simulated again and what already happened stays as it was.
+   - **Tracker** (F8): type a town, get the simulated delivery time and aircraft.
+   - Monte Carlo and layer results are kept in the browser between visits and recalculated when code, data or scenario change.
+   - The mission summary prints as a dot-matrix page.
+   Details: ASSUMPTIONS.md, "Tonight's events and the 80s pass".

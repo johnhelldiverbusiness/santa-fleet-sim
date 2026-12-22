@@ -9,5 +9,5 @@ export function chooseNight({ seed = 0, christmas = false, standard = false, kep
   return { mode: 'random', n: kept > 0 ? kept : draw() };
 }
 export const seedsOf = (sc) => ({ tonight: sc.events.tonight.seed.value, spares: sc.layers.spares.seed.value });
-export function setNight(sc, n) { sc.events.tonight.seed.value = n; sc.layers.spares.seed.value = n * 7 + 3; delete sc.events.tonight.actual; }
-export function setSeeds(sc, s) { sc.events.tonight.seed.value = s.tonight; sc.layers.spares.seed.value = s.spares; }
+export function setNight(sc, n) { sc.events.tonight.seed.value = n; sc.layers.spares.seed.value = n * 7 + 3; if (sc.events.tonight.incidents) sc.events.tonight.incidents.value = true; delete sc.events.tonight.actual; }
+export function setSeeds(sc, s) { sc.events.tonight.seed.value = s.tonight; sc.layers.spares.seed.value = s.spares; if (sc.events.tonight.incidents) sc.events.tonight.incidents.value = false; }

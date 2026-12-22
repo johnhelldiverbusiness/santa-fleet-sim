@@ -29,6 +29,7 @@ export function createSpeaker() {
     set(v) { on = v; if (v) { ensure(); ac.resume(); } else if (gain) { gain.gain.cancelScheduledValues(0); gain.gain.value = 0; until = 0; } },
     stop() { if (gain) { gain.gain.cancelScheduledValues(0); gain.gain.value = 0; until = 0; } },
     tick: () => play([[1800, 6]], 0),
+    ring: () => play(Array.from({ length: 24 }, (_, i) => [i % 2 ? 950 : 780, 35])),
     ping: () => play([[1320, 40]], 0),
     bell: () => play([[2100, 70], [0, 50], [2100, 70], [0, 50], [2100, 70]], 0),
     head: () => play(Array.from({ length: 16 }, (_, i) => [i % 2 ? 0 : 170 + (i % 3) * 40, 7]), 0), // one line of print

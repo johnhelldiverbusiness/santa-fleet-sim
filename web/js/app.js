@@ -9,7 +9,7 @@ import { createHud } from './hud.js';
 import * as THREE from 'three';
 import { startBoot } from './boot.js';
 import { speaker, setSound } from './sound.js';
-import { BAR, initScreen, setMonitor, monitor, keepCP437, placeTip, pixelate, legend, cycler, CH, deskCols, scale, pressing } from './ui.js';
+import { BAR, initScreen, setMonitor, monitor, keepCP437, placeTip, pixelate, legend, cycler, CH, deskCols, scale, pressing, ink } from './ui.js';
 import { COLOR, setStyle } from './theme.js';
 import { createBoard } from './board.js';
 import { buildTraffic, messageLines, checklist, authCodes, dtg } from './ops.js';
@@ -28,8 +28,17 @@ import { nearTraffic } from './advisory.js';
 import { createRadio } from './radio.js';
 import { morningReport } from './report.js';
 import { createMarks } from './marks.js';
-import { statusRows, nextRows, lastDown, standDownLines } from './desk.js';
+import { dataBlock, statusRows, nextRows, lastDown, standDownLines } from './desk.js';
 import { initLinks } from './links.js';
+import { HOUR, launchT, counting, countdownRows, countdownEvents } from './countdown.js';
+import { drawMap, mapLines } from './aftermap.js';
+import { createRoom } from './room.js';
+import { createSearch } from './rings.js';
+import { sheetLines } from './sheet.js';
+import { SITES, seen as tracksSeen, rowsOf, drawScope } from './station.js';
+import * as paper from './paperlog.js';
+import { answer } from './phone.js';
+import { splitBorders } from './geo.js';
 import { initTube, warmUp, switchOff, repaint } from './tube.js';
 import { createAuroraLayer, relayNet, hf } from './space.js';
 import { createTeletype, COLS } from './teletype.js';
@@ -86,7 +95,7 @@ async function main() {
     fleet: () => fleetLayer, support: () => supportLayer, routes: () => routes, E: () => E,
     select: (s) => { selected = s; lastPick = null; showSelected(); }, selected: () => selected,
     simMin: () => simMin(), setSimMin: (m) => { live = false; simMs = Math.min(t1, Math.max(t0, Date.parse(data.meta.time_base_utc) + m * 60e3)); tick(); },
-    extra: () => [...homeEvents(), ...escortEvents(escorts, E.reindeer?.points)], onFeed: (ev) => radio.call(ev),
+    speed: () => speed, block, extra: () => [...countdownEvents(E), ...homeEvents(), ...escortEvents(escorts, E.reindeer?.points)], onFeed: (ev) => radio.call(ev),
     playing: () => playing, live: () => live, traffic: () => (layerBox('airtraffic').checked ? realTraffic : []),
   });
   buildPages();
@@ -292,7 +301,7 @@ let deskKey = '';
 function renderDesk(t) {
   if (page !== 1 || innerWidth < 640) return; const a = $('desk-status'), b = $('desk-next'), w = deskCols(innerWidth / scale), rows = (el) => Math.max(3, Math.floor(el.clientHeight / 14));
   const h = homeR && { name: home.name, t: homeR.t, left: homeR.t == null ? 'MISSED' : homeR.t > t ? `T-${clockDiff(homeR.t - t)}` : 'DELIVERED' };
-  const left = deskHTML(statusRows(E, t, { st: fleetLayer.state, delivered: hud.ledger().deliveredBy(t), waiting: waiting(t).length, escorts, home: h }, w, rows(a)));
+  const left = deskHTML(counting(E, t) ? countdownRows(E, t, w, rows(a)) : statusRows(E, t, { st: fleetLayer.state, delivered: hud.ledger().deliveredBy(t), waiting: waiting(t).length, urgent: waiting(t).some((m) => m.alert), escorts, home: h }, w, rows(a)));
   const right = `<b>NEXT</b>\n${deskHTML(nextRows(E, t, { escorts, home: h, last: hud.ledger().tLast }, w, rows(b) - 1))}`, key = left + right; if (key === deskKey) return; deskKey = key; a.innerHTML = left; b.innerHTML = right;
 }
 // ---- links: any call sign, base, sector or track in the text
@@ -390,7 +399,59 @@ function renderReport(t) {
   if (t >= L.tLast && !reported) { reported = true; if (playing && !replay) hud.note({ t, level: 'info', kind: 'report', text: 'MORNING REPORT READY', target: null }); }
   if (page !== 15) return;
   const txt = morningReport(E, t, { delivered: L.deliveredBy(t), last: L.tLast, escorts, home: homeR && { name: home.name, t: homeR.t, who: homeR.who } }).join('\n'); if ($('report').textContent !== txt) $('report').textContent = txt;
+  const min = `${Math.floor(t / (speed >= 1000 ? 30 : 5))}|${E.spare_flights.length}|${!!coast}|${t >= L.tLast}`; if (min === mapKey || !routes) return; mapKey = min; // drawn again every few minutes of the night
+  drawMap($('aftermap'), E, t, routes.cols, coast, ink); $('aftertext').textContent = mapLines(E, t, L.deliveredBy(t)).join('\n');
 }
+// flight level and speed beside the selected or followed aircraft
+function block(tg) {
+  const L = tg.kind === 'tanker' ? fleetLayer.tankers : fleetLayer.jets, id = tg.kind === 'spare' ? `S${tg.id + 1}` : tg.id, j = ['jet', 'spare', 'tanker'].includes(tg.kind) && L.find((x) => x.id === id && x.kind === tg.kind), t = simMin(), it = j && fleetLayer.current(j, t); if (!it) return null;
+  if (tg.kind === 'jet' && fleetLayer.lostNow(tg.id, t)) return 'NO CONTACT';
+  return dataBlock(it, t, tg.kind === 'tanker' ? val(sc, 'tankers.kc25.cruise_alt_m') : it.phase === 'refuel' ? val(sc, 'refuel.alt_m') : E.models?.[it.m ?? 0]?.alt_m ?? val(sc, 'fleet.sr72s.cruise_alt_m'), it.phase === 'refuel' ? val(sc, 'refuel.mach') : null);
+}
+setInterval(() => { if (!document.body.classList.contains('reduce-motion') || document.body.classList.contains('blank')) document.body.classList.toggle('blank'); }, 530); // one clock for everything that blinks
+// ---- screens 16 to 18: one jet, one radar, the console printer
+let sheetId = null, site = SITES[0], tornAt = -Infinity, sheetNo = 1, paperKey = '', searchRing = null;
+function renderSheet(t) {
+  if (page !== 16) return; const J = fleetLayer.jets.filter((j) => j.kind === 'jet'), j = J.find((x) => x.id === sheetId) || J.find((x) => fleetLayer.current(x, t)) || J[0]; sheetId = j.id;
+  const txt = sheetLines(E, j, t, { status: brief(fleetLayer.current(j, t)), block: block({ kind: 'jet', id: j.id }), crew: val(sc, 'layers.crew.jet_crew'), delivered: (k, m) => hud.ledger().sectorDeliveredBy(k, m) }).join('\n'); if ($('sheet').textContent !== txt) $('sheet').textContent = txt;
+}
+function turnSheet(d) { const J = fleetLayer.jets.filter((j) => j.kind === 'jet'), i = J.findIndex((j) => j.id === sheetId); sheetId = J[(i + d + J.length) % J.length].id; renderSheet(simMin()); }
+function renderRadarSite(t) {
+  if (page !== 17) return; const P = fleetLayer.positions, out = [], ll = (a, k) => { const p = [a[k * 3], a[k * 3 + 1], a[k * 3 + 2]], r = Math.hypot(...p); return r > 0.5 && { lat: (Math.asin(p[1] / r) * 180) / Math.PI, lon: (Math.atan2(-p[2], p[0]) * 180) / Math.PI }; };
+  const level = (tg) => { const m = /FL(\d+)/.exec(block(tg) || ''); return m ? m[1] * 30.48 : 0; };
+  fleetLayer.jets.forEach((j, k) => { const q = ll(P.jets, k); if (q) { const tg = { kind: j.kind, id: j.kind === 'spare' ? Number(String(j.id).slice(1)) - 1 : j.id }; out.push({ ...q, kind: j.kind, alt: level(tg), name: j.kind === 'jet' ? callSign.jet(j.id) : callSign.spare(E, tg.id) }); } });
+  fleetLayer.tankers.forEach((j, k) => { const q = ll(P.tankers, k); if (q) out.push({ ...q, kind: 'tanker', alt: level({ kind: 'tanker', id: j.id }), name: callSign.tanker(j.id) }); });
+  if (layerBox('airtraffic').checked) for (const x of realTraffic) out.push({ lat: x.lat, lon: x.lon, kind: 'civil', alt: x.a[3] || 0, name: x.a[0] || 'NO CALL SIGN' });
+  const list = tracksSeen(site, out); drawScope($('scope'), site, list, coast, ink, document.body.classList.contains('reduce-motion') ? null : (performance.now() / 12000 * 360) % 360);
+  const n = list.filter((x) => x.kind === 'civil').length, s = [`${site.name}  ${pos1(site)}  ${list.length - n} OURS, ${n} CIVIL`, '', ...rowsOf(list, 14)].join('\n'); if ($('scope-text').textContent !== s) $('scope-text').textContent = s;
+}
+function pickSite(s) { site = s; document.querySelectorAll('#sites button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.site === s.name))); if (E) renderRadarSite(simMin()); }
+function paperLines(t) { if (tornAt > t) tornAt = -Infinity; return paper.sheet(E.time_base_utc, hud.feed(), tornAt, t); }
+function renderPaper(t) {
+  if (page !== 18 || !hud?.ledger()) return; const L = paperLines(t), key = `${sheetNo}|${L.length}|${L.at(-1)}`; if (key === paperKey) return; paperKey = key;
+  $('paper').textContent = [`SHEET ${sheetNo}   ${L.length} LINES`, '- '.repeat(27), ...L.slice(-200).reverse().map((l) => l.slice(7))].join('\n');
+}
+function tear() {
+  const t = simMin(), L = paperLines(t); if (!L.length) return 'NOTHING ON THE SHEET'; const a = document.createElement('a'), u = URL.createObjectURL(new Blob([paper.file(E.time_base_utc, L, sheetNo, tornAt, t)], { type: 'text/plain' }));
+  a.href = u; a.download = `norad-log-${dtg(E.time_base_utc, t).replace(/ /g, '-').toLowerCase()}-sheet-${sheetNo}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); tornAt = t; const n = sheetNo++; paperKey = ''; renderPaper(t); return `SHEET ${n} SAVED, ${L.length} LINES`;
+}
+function telephone(code) {
+  const i = E.bases.findIndex((b) => b.code === code); if (i < 0) return `${code}: NO SUCH NUMBER`; const w = world.at(code); speaker.ring();
+  return answer(E, i, simMin(), { wx: w ? plain(wxLine(w.now)).toString().toUpperCase() : null });
+}
+function initScreens() {
+  $('sites').innerHTML = SITES.map((s) => `<button data-site="${s.name}">${s.name}</button>`).join(''); $('sites').addEventListener('click', (e) => { const s = SITES.find((x) => x.name === e.target.dataset.site); if (s) pickSite(s); }); pickSite(site);
+  $('sheet-prev').addEventListener('click', () => turnSheet(-1)); $('sheet-next').addEventListener('click', () => turnSheet(1)); $('sheet-go').addEventListener('click', () => { const obj = fleetLayer.jets.find((j) => j.kind === 'jet' && j.id === sheetId); selected = { kind: 'jet', obj }; setPage(1); showSelected(); const p = hud.posOf({ kind: 'jet', id: sheetId }, simMin()); if (p) hud.flyDir([...p], 1.9); });
+  $('b-tear').addEventListener('click', tear); $('cell-info').addEventListener('click', (e) => { const b = e.target.closest('[data-sheet]'); if (b) { sheetId = Number(b.dataset.sheet); setPage(16); renderSheet(simMin()); } });
+  addEventListener('keydown', (e) => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.metaKey || e.ctrlKey || e.altKey || !$('auth').hidden) return; if (e.code === 'KeyR') setPage(page === 17 ? 1 : 17); if (e.code === 'KeyL') setPage(page === 18 ? 1 : 18); });
+}
+let mapKey = '', coast = null; const room = createRoom();
+function toggleRoom() { room.set(!room.on); $('b-room').setAttribute('aria-pressed', String(room.on)); return `ROOM SOUND ${room.on ? 'ON' : 'OFF'}`; }
+function printMap() { document.body.classList.add('print-map'); print(); document.body.classList.remove('print-map'); }
+// after the codes the last hour runs at 100X, then the usual speed; choosing another speed ends that
+let held = null;
+function startCountdown() { const T = launchT(E), t = simMin(); if (query('speed') || query('t') || t >= T - 1) return; if (t < T - HOUR) simMs += (T - HOUR - t) * 60e3; held = speed; setSpeed(100); held = val(sc, 'globe.default_speed'); }
+function endCountdown(t) { if (held !== null && t >= launchT(E)) { const s = held; held = null; if (speed === 100) setSpeed(s); speaker.bell(); } }
 function plotTraffic() { realTraffic = world.aircraft(); trafficLayer?.set(realTraffic); }
 function plotHazards() { hazardLayer?.set(world.hazards(), (world.st.alerts?.alerts || []).filter((x) => x.type === 'TC')); }
 let worldShown = '';
@@ -448,13 +509,13 @@ function tick() {
   if (!routeLayer || !fleetLayer || !result) return; // engine still running its first night
   hud?.update(tMin);
   routeLayer.update(tMin);
-  const rs = fleetLayer.update(tMin);
+  const rs = fleetLayer.update(tMin); (searchRing ??= createSearch(globe.scene))(fleetLayer.search(tMin));
   const ss = supportLayer ? supportLayer.update(tMin) : null;
   const now = performance.now();
   if (now - lastPanel < 100 || pressing()) return;
   lastPanel = now;
   board?.tick(); renderTraffic();
-  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin); renderHome(tMin); advise(tMin); adviseSpace(tMin); renderReport(tMin); runTeletype(tMin); renderDesk(tMin); runEnding(tMin);
+  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin); renderHome(tMin); advise(tMin); adviseSpace(tMin); renderReport(tMin); runTeletype(tMin); markUrgent(tMin); renderSheet(tMin); renderRadarSite(tMin); renderPaper(tMin); endCountdown(tMin); renderDesk(tMin); runEnding(tMin);
   if (replay && tMin >= replay.end) endReplay();
   renderRoutesNow(tMin, rs);
   renderDashboardNow(tMin);
@@ -753,9 +814,9 @@ function showSelected() {
   if (kind === 'reindeer') { el.innerHTML = card('SLEIGH 01', 'CEREMONIAL', [['STATUS', 'AIRBORNE'], ['TEAM', `${E.reindeer.team} REINDEER`], ['ROUTE', `${fmtBig(E.reindeer.km)} KM`]]); return; }
   if (kind === 'jet') {
     const st = fleetLayer.jetStatus(obj, t), s = st.it?.s;
-    el.innerHTML = card(callSign.jet(obj.id), 'SR-72S', [['STATUS', brief(st.it)],
+    el.innerHTML = card(callSign.jet(obj.id), 'SR-72S', [['STATUS', fleetLayer.lostNow(obj.id, t) ? `<span class="lvl-caution">NO CONTACT ${Math.floor(t - fleetLayer.lostNow(obj.id, t).t0)} MIN</span>` : brief(st.it)],
       s && ['SECTOR', `${s.id + 1} (${fmtOffset(s.off)})`], s && ['WINDOW', span(s.t_start, s.t_end)], s && ['ROUTE', `${fmtBig(s.length_km)} KM`], s && ['REFUEL', `${s.refuels + (s.post ? 1 : 0)}`],
-      s && ['LEG', `${B[s.base_dep].code} TO ${B[s.base_arr].code}`], s && Number.isFinite(s.fuel_land) && ['LANDS', tons(s.fuel_land)], ['FLOWN', `${st.sectorsFlown} OF ${st.sectors} SECTORS`], ['HOME', B[obj.home].code]]);
+      s && ['LEG', `${B[s.base_dep].code} TO ${B[s.base_arr].code}`], s && Number.isFinite(s.fuel_land) && ['LANDS', tons(s.fuel_land)], ['FLOWN', `${st.sectorsFlown} OF ${st.sectors} SECTORS`], ['HOME', B[obj.home].code]]) + `<br><button data-sheet="${obj.id}">Status sheet</button>`;
   } else if (kind === 'tanker') {
     const st = fleetLayer.tankerStatus(obj, t), so = st.it?.so;
     el.innerHTML = card(callSign.tanker(obj.id), 'KC-25', [['STATUS', brief(st.it)], so && ['SORTIE', `${so.hours.toFixed(1)} H, ${so.contacts} CONTACT${so.contacts === 1 ? '' : 'S'}`], so && ['OFFLOAD', tons(so.transferred)], ['TONIGHT', `${st.sorties} SORTIE${st.sorties === 1 ? '' : 'S'}`], ['HOME', B[obj.home].code]]);
@@ -1256,7 +1317,7 @@ async function exportSummary() {
 let page = 1;
 function setPage(n) {
   page = n;
-  if ($('app').dataset.page !== String(n)) repaint($('app'));
+  if ($('app').dataset.page !== String(n)) repaint($('app'), n !== 1);
   $('app').dataset.page = n; $('panel').hidden = n === 1 || n === 11; $('board').hidden = n !== 11;
   document.querySelectorAll('.page').forEach((p) => { p.hidden = Number(p.dataset.page) !== n; });
   document.querySelectorAll('#fkeys button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.page) === n)));
@@ -1264,7 +1325,7 @@ function setPage(n) {
   $('feed-list').scrollTop = $('feed-list').scrollHeight; $('panel').scrollTop = 0;
   $('b-screen').textContent = `SCREEN ${pad2(n)}`; headline();
   document.querySelectorAll('#goto button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.goto) === n)));
-  if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true); if (n === 13 || n === 14) renderWorld(); if (n === 15 && E) renderReport(simMin());
+  if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true); if (n === 13 || n === 14) renderWorld(); if (n === 15 && E) renderReport(simMin()); paperKey = ''; if (n > 15 && E && fleetLayer) { renderSheet(simMin()); renderRadarSite(simMin()); renderPaper(simMin()); }
   windows?.restore(); deskKey = ''; if (n === 1 && E && fleetLayer && hud?.ledger()) renderDesk(simMin());
 }
 // each screen's title line: when its figures are for, and which part of it is showing
@@ -1301,7 +1362,7 @@ function buildPages() {
   addEventListener('click', (e) => { const b = e.target.closest?.('[data-goto]'); if (b) setPage(Number(b.dataset.goto)); });
   addEventListener('keydown', (e) => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.metaKey || e.ctrlKey || e.altKey || !$('auth').hidden) return; if (e.code === 'KeyB') setPage(page === 11 ? 1 : 11); if (e.code === 'KeyM') setPage(page === 12 ? 1 : 12); if (e.code === 'KeyW') setPage(page === 13 ? 1 : 13); if (e.code === 'KeyA') setPage(page === 14 ? 1 : 14); });
   $('traffic').addEventListener('click', (e) => { if (e.target.dataset.ack) ack(e.target.dataset.ack); });
-  $('ack-all').addEventListener('click', () => { for (const m of waiting(simMin())) acked.add(m.key); renderTraffic(true); });
+  $('ack-all').addEventListener('click', () => { for (const m of waiting(simMin())) acked.add(m.key); acknowledged(); });
   const order = (type) => giveOrder({ type, base: $('cmd-base').value, hours: Number($('cmd-hours').value) });
   $('cmd-close').addEventListener('click', () => order('close'));
   $('cmd-storm').addEventListener('click', () => order('storm'));
@@ -1312,7 +1373,7 @@ function buildPages() {
   $('tr-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) track(found[Number(li.dataset.k)]); });
   $('tr-card').addEventListener('click', (e) => { const w = e.target.dataset.go; if (w) goTracked(w); });
   const q = Number(new URLSearchParams(location.search).get('page')); setPage(q >= 1 && q <= 15 ? q : 1);
-  $('b-replay').addEventListener('click', startReplay); $('b-wall').addEventListener('click', startWall); $('b-print').addEventListener('click', () => print()); initLinks({ known: (c) => !!E?.bases.some((b) => b.code === c), open: openRef }); $('b-off').addEventListener('click', () => cmdApi.off());
+  $('b-replay').addEventListener('click', startReplay); $('b-wall').addEventListener('click', startWall); initScreens(); $('b-print').addEventListener('click', () => print()); $('b-printmap').addEventListener('click', printMap); $('b-room').addEventListener('click', toggleRoom); getJSON('./data/borders.json').then((r) => { coast = splitBorders(r).coast; }); initLinks({ known: (c) => !!E?.bases.some((b) => b.code === c), open: openRef }); $('b-off').addEventListener('click', () => cmdApi.off());
   $('cell-info').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeCard(); }); $('tt-close').addEventListener('click', () => teletype?.dismiss());
   addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.defaultPrevented || e.target.id === 'cmd-in' || !$('auth').hidden) return; if (!$('cell-info').hidden) closeCard(); else teletype?.dismiss(); }); $('b-radio').addEventListener('click', toggleRadio); $('b-teletype').addEventListener('click', toggleTeletype); $('b-teletype').setAttribute('aria-pressed', String(ttPref()));
   $('home-row').addEventListener('click', (e) => { if (e.target.dataset.home) setHome(e.target.dataset.home === 'set' ? tracked?.p || null : null); }); for (const id of ['world', 'air']) $(id).addEventListener('click', flyRow); windows = initWindows();
@@ -1377,12 +1438,14 @@ let board = null, traffic = null, trafficKey = '', authorizedAt = null;
 const acked = new Set(), orderResults = new Map();
 const messages = () => (traffic ??= E ? buildTraffic(E, { orders: sc.orders?.value || [], results: orderResults, authorized: authorizedAt }) : []);
 const waiting = (t) => messages().filter((m) => m.ack && m.t <= t && !acked.has(m.key));
-function ack(key) { acked.add(key); renderTraffic(true); board.draw(true); }
+const markUrgent = (t) => hud?.markUrgent(new Set(waiting(t).filter((m) => m.alert).map((m) => Math.round(m.t))));
+function acknowledged() { renderTraffic(true); board.draw(true); markUrgent(simMin()); deskKey = ''; renderDesk(simMin()); }
+function ack(key) { acked.add(key); acknowledged(); }
 function renderTraffic(force = false) {
   if (page !== 12 || !E) return;
   const M = messages().filter((m) => m.t <= simMin()), key = `${M.length}|${acked.size}|${traffic.length}`;
   if (!force && key === trafficKey) return; trafficKey = key;
-  $('traffic').innerHTML = M.slice(-40).reverse().map((m) => `<div class="msg ${m.prec}"><pre>${messageLines(m, E.time_base_utc).join('\n')}</pre>${!m.ack ? '' : acked.has(m.key) ? '<div>ACKNOWLEDGED</div>' : `<div class="wait">AWAITING ACKNOWLEDGEMENT <button data-ack="${m.key}">Acknowledge</button></div>`}</div>`).join('') || '<p>NO MESSAGES YET.</p>';
+  $('traffic').innerHTML = M.slice(-40).reverse().map((m) => `<div class="msg ${m.prec}"><pre>${messageLines(m, E.time_base_utc).join('\n')}</pre>${!m.ack ? '' : acked.has(m.key) ? '<div>ACKNOWLEDGED</div>' : `<div class="wait${m.alert ? ' blink' : ''}">AWAITING ACKNOWLEDGEMENT <button data-ack="${m.key}">Acknowledge</button></div>`}</div>`).join('') || '<p>NO MESSAGES YET.</p>';
 }
 // two codes from tonight's card, one for each officer. There is no way round it: until both are right the clock is held
 // and the rest of the page is covered and inert. On Christmas the clock then picks up the real time.
@@ -1412,7 +1475,7 @@ function authorize(start = true) {
     if (simMin() < Math.min(...E.sectors.map((s) => s.t_depart))) { authorizedAt = simMin(); traffic = null; }
     msg.textContent = `\nCODE B VALID. AUTHORIZED ${dtg(E.time_base_utc, simMin())}.`;
     setTimeout(() => {
-      close(); const go = () => { if (start && !(liveWanted && goLive())) setPlaying(true); };
+      close(); globe.drawIn(); const go = () => { if (start && !(liveWanted && goLive())) { startCountdown(); setPlaying(true); } };
       if (lastWatch && Date.now() - lastWatch.at >= AWAY_MS) showBrief(lastWatch, go); else go();
     }, 1200);
   };
@@ -1512,17 +1575,20 @@ const cmdApi = {
     if (town === 'OFF') { setHome(null); return 'HOME CLEARED'; }
     const x = await searchTown(town); if (!x) return `${town}: NOT FOUND`; setHome(x.place); return $('home-line').textContent;
   },
-  replay() { con.close(); startReplay(); return null; }, report() { setPage(15); return null; }, wall() { startWall(); return null; }, radio: () => toggleRadio(), teletype: () => toggleTeletype(),
+  replay() { con.close(); startReplay(); return null; }, report() { setPage(15); return null; }, map() { con.close(); setPage(15); $('aftermap').scrollIntoView(); return null; }, room: () => toggleRoom(), wall() { startWall(); return null; }, radio: () => toggleRadio(), teletype: () => toggleTeletype(),
   off() { con.close(); setPlaying(false); saveWatch(); switchOff(); return null; },
   brief() { if (!lastWatch) return 'NO PREVIOUS WATCH'; const p = playing, l = live; con.close(); setPlaying(false); showBrief(lastWatch, () => { if (l) goLive(); else setPlaying(p); }); return null; },
   weather() { setPage(13); return null; }, air() { setPage(14); return null; }, windows() { windows.reset(); return 'WINDOWS PUT BACK'; },
-  board() { setPage(11); return null; }, traffic() { setPage(12); return null; }, authorize() { con.close(); authorize(); return null; },
+  sheet({ n }) { if (n) { const j = fleetLayer.jets.find((x) => x.kind === 'jet' && x.id === n - 100); if (!j) return `SLEIGH ${n}: NOT IN TONIGHT'S FLEET`; sheetId = j.id; } else if (selected?.kind === 'jet') sheetId = selected.obj.id; con.close(); setPage(16); return null; },
+  radar({ site: name }) { const s = name ? SITES.find((x) => x.name.startsWith(name)) : site; if (!s) return ['SITES', SITES.map((x) => x.name).join('  ')]; pickSite(s); con.close(); setPage(17); return null; },
+  log() { con.close(); setPage(18); return null; }, tear, call: ({ base }) => telephone(base),
+  board() { setPage(11); return null; }, polar() { setPage(11); board.setPolar(); return `POLAR ${board.polar ? 'ON' : 'OFF'}`; }, traffic() { setPage(12); return null; }, authorize() { con.close(); authorize(); return null; },
   ack() { const m = waiting(simMin()).at(-1); if (!m) return 'NOTHING TO ACKNOWLEDGE'; ack(m.key); return `ACKNOWLEDGED NR ${String(m.nr).padStart(4, '0')} ${m.subj}`; },
   storms() { return E.closures.length ? E.closures.map((c) => `${E.bases[c.base].code.padEnd(11)}${zulu(E.time_base_utc, c.t0)} to ${zulu(E.time_base_utc, c.t1)} ${c.cause === 'storm' ? 'STORM' : 'ORDER'}`) : 'No bases closed tonight'; },
   style({ name }) { setTimeout(() => setStyle(name), 300); return `STYLE ${name.toUpperCase()}. RELOADING.`; },
-  monitor({ name }) { pickMonitor(name); return `Monitor: ${monitor === 'ega' ? 'GREY' : monitor.toUpperCase()}`; }, page({ n }) { setPage(n); }, sound() { setSound(!speaker.on); return `Speaker ${speaker.on ? 'on' : 'off'}`; },
+  monitor({ name }) { pickMonitor(name); return `Monitor: ${monitor === 'ega' ? 'WHITE' : monitor.toUpperCase()}`; }, page({ n }) { setPage(n); }, sound() { setSound(!speaker.on); return `Speaker ${speaker.on ? 'on' : 'off'}`; },
   async export() { await exportSummary(); return 'Printed to silent-night-mission-summary.png'; }, reboot() { con.close(); warmUp(); startBoot({ replay: true }); },
-  dir() { return ['1 GLOBE     2 TONIGHT   3 FEED      4 FLEET     5 EVENTS    6 LOGISTICS', '7 REALISM   8 LOOKUP    9 CHECKS   10 SETUP    11 BOARD    12 MESSAGES', '13 WEATHER   14 AIR       15 REPORT']; },
+  dir() { return ['1 GLOBE     2 TONIGHT   3 FEED      4 FLEET     5 EVENTS    6 LOGISTICS', '7 REALISM   8 LOOKUP    9 CHECKS   10 SETUP    11 BOARD    12 MESSAGES', '13 WEATHER   14 AIR       15 REPORT    16 AIRCRAFT  17 RADAR     18 LOG']; },
   ver: () => 'MISSION CONTROL SYSTEM  RELEASE 4.2', date: () => `Simulated date is ${zulu(E.time_base_utc, simMin()).slice(0, 6)}`,
 };
 const latLonDir = (p) => latLonToXYZ(p.lat, p.lon, 1);

@@ -5,8 +5,9 @@ import { ink, linePixels, whenScaled } from './ui.js';
 import { lertcon, boardLines, baseLines } from './ops.js';
 import { hhmmZ } from './feed.js';
 import { getJSON } from './net.js';
+import { at as ringAt } from './rings.js';
 
-const LAT0 = 84, LAT1 = -58, WORLD = { lon: 11, lat: (LAT0 + LAT1) / 2, k: 1 };
+const LAT0 = 84, LAT1 = -58, WORLD = { lon: 11, lat: (LAT0 + LAT1) / 2, k: 1 }, POLE = { lon: 0, lat: 90, k: 1 }, SOUTH = 148; // the polar plot: from above the North Pole, America at the bottom, out to 58 south
 // symbols, one character per pixel
 const SYM = {
   jet: ['.###.', '#...#', '#...#'], tanker: ['.###.', '#...#', '#####'], e25: ['.###.', '#####', '#...#'],
@@ -15,36 +16,41 @@ const SYM = {
 };
 const latLon = (p) => { const r = Math.hypot(...p); return [(Math.asin(p[1] / r) * 180) / Math.PI, (Math.atan2(-p[2], p[0]) * 180) / Math.PI]; };
 
+// flat map or polar plot: a place to map units (degrees), y down, and back
+export const unit = (lat, lon, polar) => { if (!polar) return [lon, -lat]; const a = ((lon + 100) * Math.PI) / 180; return [(90 - lat) * Math.sin(a), (90 - lat) * Math.cos(a)]; };
+export const back = (u, v, polar) => (polar ? [90 - Math.hypot(u, v), (((Math.atan2(u, v) * 180) / Math.PI - 100 + 540) % 360) - 180] : [-v, u]);
 export function createBoard(ctx) {
   const $ = (id) => document.getElementById(id), root = $('board'), cv = $('board-map'), g = cv.getContext('2d');
   const still = document.createElement('canvas'), text = document.createElement('canvas'), tx = text.getContext('2d', { willReadFrequently: true });
-  let lines = null, W = 0, H = 0, view = WORLD, stillKey = '', timer = null, last = 0, lastT = NaN, manual = null, hidden = null, plots = [], rowsUnder = 11;
+  let lines = null, W = 0, H = 0, view = WORLD, stillKey = '', timer = null, last = 0, lastT = NaN, manual = null, hidden = null, plots = [], rowsUnder = 11, polar = localStorage.getItem('osn.polar') === '1'; if (polar) view = POLE;
+  const home0 = () => (polar ? POLE : WORLD), px = () => (polar ? (H / 2 - 1) / SOUTH : W / 360) * view.k;
   getJSON('./data/borders.json').then((rings) => { lines = splitBorders(rings); stillKey = ''; draw(true); });
-  const xy = (lat, lon) => { const s = (W / 360) * view.k; return [W / 2 + ((((lon - view.lon) % 360) + 540) % 360 - 180) * s, H / 2 - (lat - view.lat) * s]; };
+  const xy = (lat, lon) => { if (polar) { const [u, v] = unit(lat, lon, true), [u0, v0] = unit(view.lat, view.lon, true), s = px(); return [W / 2 + (u - u0) * s, H / 2 + (v - v0) * s]; } const s = (W / 360) * view.k; return [W / 2 + ((((lon - view.lon) % 360) + 540) % 360 - 180) * s, H / 2 - (lat - view.lat) * s]; };
 
   function size() {
     if (root.hidden) return;
-    const w = $('board-left').clientWidth, h = Math.min(Math.round((w * (LAT0 - LAT1)) / 360), Math.max(70, $('board-left').clientHeight - 14 - rowsUnder * 14 - 2));
+    const w = $('board-left').clientWidth, h = Math.min(polar ? Infinity : Math.round((w * (LAT0 - LAT1)) / 360), Math.max(70, $('board-left').clientHeight - 14 - rowsUnder * 14 - 2));
     if (w === W && h === H) return;
     W = w; H = h; for (const c of [cv, still, text]) { c.width = W; c.height = H; }
     cv.style.width = `${W}px`; cv.style.height = `${H}px`; stillKey = '';
   }
   function drawStill() {
-    const key = [view.lon.toFixed(2), view.lat.toFixed(2), view.k, W, H, ink('lgrey'), !!lines, ctx.rain()?.as_of, ctx.hazards().length, ctx.hazards()[0]?.from].join();
+    const key = [view.lon.toFixed(2), view.lat.toFixed(2), view.k, polar, W, H, ink('lgrey'), !!lines, ctx.rain()?.as_of, ctx.hazards().length, ctx.hazards()[0]?.from].join();
     if (key === stillKey) return; stillKey = key;
     const c = still.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
     const seg = (s, step = 1) => {
       const [x0, y0] = xy(s[1], s[0]), [x1, y1] = xy(s[3], s[2]);
-      if (Math.abs(x1 - x0) > W / 2 || Math.max(x0, x1) < 0 || Math.min(x0, x1) > W || Math.max(y0, y1) < 0 || Math.min(y0, y1) > H) return;
+      if (polar && Math.min(s[1], s[3]) < 90 - SOUTH) return;
+      if ((!polar && Math.abs(x1 - x0) > W / 2) || Math.max(x0, x1) < 0 || Math.min(x0, x1) > W || Math.max(y0, y1) < 0 || Math.min(y0, y1) > H) return;
       let n = 0; linePixels(x0, y0, x1, y1, (x, y) => { if (n++ % step === 0) c.fillRect(x, y, 1, 1); });
     };
     c.fillStyle = ink('dgrey');
     const d = view.k > 2 ? 10 : 30;
-    for (let lon = -180; lon < 180; lon += d) for (let lat = -90; lat < 90; lat += 5) seg([lon, lat, lon, lat + 5], 6);
+    for (let lon = -180; lon < 180; lon += d) for (let lat = polar ? -55 : -90; lat < (polar ? 80 : 90); lat += 5) seg([lon, lat, lon, lat + 5], 6);
     for (let lat = -60; lat <= 80; lat += d) for (let lon = -180; lon < 180; lon += 5) seg([lon, lat, lon + 5, lat], 6);
-    const L = ctx.rain()?.levels, s0 = (W / 360) * view.k; // rain: a hatch, yellow where it is heavy
+    const L = ctx.rain()?.levels, s0 = px(), c0 = unit(view.lat, view.lon, polar); // rain: a hatch, yellow where it is heavy
     if (L) for (let y = 1; y < H; y += 3) for (let x = y % 2; x < W; x += 4) {
-      const lat = view.lat - (y - H / 2) / s0, lon = (((view.lon + (x - W / 2) / s0 + 180) % 360) + 360) % 360, k = lat < 90 && lat > -90 ? L[Math.min(359, Math.floor((90 - lat) * 2)) * 720 + Math.min(719, Math.floor(lon * 2))] : 0;
+      const [lat, l0] = back(c0[0] + (x - W / 2) / s0, c0[1] + (y - H / 2) / s0, polar), lon = (((l0 + 180) % 360) + 360) % 360, k = lat < 90 && lat > (polar ? 90 - SOUTH : -90) ? L[Math.min(359, Math.floor((90 - lat) * 2)) * 720 + Math.min(719, Math.floor(lon * 2))] : 0;
       if (k) { c.fillStyle = ink(k % 3 === 0 ? 'yellow' : 'dgrey'); c.fillRect(x, y, 2, 1); }
     }
     c.fillStyle = ink('lgrey'); for (const h of ctx.hazards()) for (let i = 0; i + 1 < h.ring.length; i++) seg([h.ring[i][0], h.ring[i][1], h.ring[i + 1][0], h.ring[i + 1][1]], 3);
@@ -64,6 +70,7 @@ export function createBoard(ctx) {
       const u = Math.max(0, Math.min(1, (t - leg[4]) / (leg[5] - leg[4]))), dl = ((leg[3] - leg[1] + 540) % 360) - 180;
       put([leg[0] + (leg[2] - leg[0]) * u, leg[1] + dl * u], 'rescue', 'white', `G${String(r.hh28 + 1).padStart(2, '0')}`, true);
     }
+    const se = F.search(t); if (se) put(latLon(se.at), 'down', 'yellow', `${100 + se.jet} ?`, true);
     const home = ctx.home(); if (home) put([home.lat, home.lon], 'home', 'white', 'HOME', true);
     for (const f of ctx.fighters(t)) put([f.lat, f.lon], 'fighter', 'white', f.label, true);
     const shut = new Set((E.closures || []).filter((c) => t >= c.t0 && t < c.t1).map((c) => c.base));
@@ -80,8 +87,12 @@ export function createBoard(ctx) {
     drawStill(); g.drawImage(still, 0, 0);
     // where it is midnight by the sun
     const mid = (((-(t % 1440) / 4) % 360) + 540) % 360 - 180, mx = Math.round(xy(0, mid)[0]);
-    g.fillStyle = ink('lgrey'); for (let y = 0; y < H; y += 4) g.fillRect(mx, y, 1, 2);
+    g.fillStyle = ink('lgrey'); if (polar) { let n = 0; linePixels(...xy(90, mid), ...xy(90 - SOUTH, mid), (x, y) => { if (n++ % 4 < 2) g.fillRect(x, y, 1, 1); }); } else for (let y = 0; y < H; y += 4) g.fillRect(mx, y, 1, 2);
     g.fillStyle = ink('dgrey'); for (const a of ctx.traffic()) { const [x, y] = xy(a.lat, a.lon); g.fillRect(Math.round(x), Math.round(y), 1, 1); }
+    const se = ctx.fleet().search(t); if (se) { // the search area round a silent jet
+      const l = Math.hypot(...se.at), c = se.at.map((v) => v / l); g.fillStyle = ink('yellow');
+      for (let k = 0; k < 90; k++) { const [x, y] = xy(...latLon(ringAt(c, se.km, (k * Math.PI) / 45))); g.fillRect(Math.round(x), Math.round(y), 1, 1); }
+    }
     const used = [], free = (a) => a[0] >= 0 && a[2] <= W && a[1] >= 0 && a[3] <= H && !used.some((b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]);
     plots = collect(t).map((p) => ({ ...p, x: Math.round(xy(...p.ll)[0]), y: Math.round(xy(...p.ll)[1]) })).filter((p) => p.x > -4 && p.y > -4 && p.x < W + 4 && p.y < H + 4);
     for (const p of [...plots].reverse()) { // trouble is drawn last, on top
@@ -110,15 +121,15 @@ export function createBoard(ctx) {
     last = performance.now(); const t = ctx.simMin(), E = ctx.E(); lastT = t; size();
     // an ejection brings the map in on the rescue until the crew is aboard, or until a click sends it back
     const r = (E.rescues || []).find((q) => t >= q.t && t < q.t_pickup), id = r && `${r.sector}`;
-    view = manual || (r && hidden !== id ? { lon: r.at_lon, lat: r.at_lat, k: 6 } : WORLD);
+    view = manual || (r && hidden !== id ? { lon: r.at_lon, lat: r.at_lat, k: 6 } : home0());
     if (!r) hidden = null;
     plot(t);
-    $('board-zoom').hidden = view === WORLD;
+    $('board-zoom').hidden = view === home0(); $('board-left').classList.toggle('polar', polar); $('b-polar').setAttribute('aria-pressed', String(polar));
     const cols = Math.floor(W / 8), con = lertcon(E, t), st = ctx.fleet().state;
     $('board-clocks').innerHTML = ctx.clocks().map((c) => `<span>${c.name}<br><b>${c.time}</b><i class="day"> ${c.day}</i></span>`).join('');
     $('board-con').innerHTML = `<b class="c${con.level}">LERTCON ${con.level}</b>  ${con.why}`;
     const under = [...boardLines(E, t, { jets: ['deliver', 'quiet', 'refuel', 'transit', 'spare'].reduce((a, k) => a + st[k], 0), tankers: st.tAir, station: st.tStation, delivered: ctx.delivered(t) }, cols), ...ctx.space(cols)]; $('board-text').textContent = under.join('\n');
-    if (under.length + 3 !== rowsUnder) { rowsUnder = under.length + 3; size(); plot(t); }
+    const need = (polar ? 0 : under.length) + 3; if (need !== rowsUnder) { rowsUnder = need; size(); plot(t); }
     const rows = Math.max(3, Math.floor($('board-bases').clientHeight / 14) - 1), B = baseLines(E, t), show = B.length > rows ? B.slice(0, rows - 1) : B;
     $('board-bases').innerHTML = `<b>BASE       ST  FUEL ACFT</b>\n${show.map((b) => (b.st === 'OPN' ? b.text : `<span class="${b.st}">${b.text}</span>`)).join('\n')}${show.length < B.length ? `\n+${B.length - show.length} MORE, ALL ${B.slice(show.length).every((b) => b.st === 'OPN') ? 'OPEN' : 'LISTED AT F4'}` : ''}`;
     const w = ctx.waiting(t), m = w.at(-1), el = $('board-alert');
@@ -126,13 +137,15 @@ export function createBoard(ctx) {
     if (m) { el.classList.toggle('alarm', !!m.alert); $('board-alert-text').textContent = `${m.alert ? 'WRN' : 'CTN'} ${hhmmZ(E.time_base_utc, m.t)} ${m.subj}, ${m.from}${w.length > 1 ? `  (${w.length} WAITING)` : ''}`; el.dataset.key = m.key; }
   }
   cv.addEventListener('click', (e) => {
-    const b = cv.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * W, y = ((e.clientY - b.top) / b.height) * H, s = (W / 360) * view.k;
+    const b = cv.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * W, y = ((e.clientY - b.top) / b.height) * H, s = px();
     const r = (ctx.E()?.rescues || []).find((q) => ctx.simMin() >= q.t && ctx.simMin() < q.t_pickup);
-    if (view !== WORLD) { manual = null; if (r) hidden = `${r.sector}`; } else manual = { lon: view.lon + (x - W / 2) / s, lat: view.lat - (y - H / 2) / s, k: 5 };
+    if (view !== home0()) { manual = null; if (r) hidden = `${r.sector}`; } else { const [lat, lon] = back(unit(view.lat, view.lon, polar)[0] + (x - W / 2) / s, unit(view.lat, view.lon, polar)[1] + (y - H / 2) / s, polar); manual = { lat, lon, k: 5 }; }
     draw(true);
   });
+  const setPolar = (on = !polar) => { polar = on; manual = null; localStorage.setItem('osn.polar', on ? '1' : '0'); W = 0; draw(true); };
+  $('b-polar').addEventListener('click', () => setPolar());
   $('board-ack').addEventListener('click', () => ctx.ack($('board-alert').dataset.key));
   addEventListener('monitor', () => { stillKey = ''; draw(true); });
   whenScaled(() => requestAnimationFrame(() => draw(true)));
-  return { draw, tick: () => { if (ctx.simMin() !== lastT) draw(); }, focus(lat, lon) { manual = { lat, lon, k: 5 }; draw(true); }, get view() { return view; }, get plots() { return plots; } };
+  return { setPolar, get polar() { return polar; }, draw, tick: () => { if (ctx.simMin() !== lastT) draw(); }, focus(lat, lon) { manual = { lat, lon, k: 5 }; draw(true); }, get view() { return view; }, get plots() { return plots; } };
 }

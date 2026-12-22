@@ -97,9 +97,41 @@ body.wall { cursor: none; } body.wall #fkeys, body.wall #timebar, body.wall #cmd
 }
 #tube::after { display: none; } /* tube.js draws the edge */
 #bezel { position: fixed; inset: 0; z-index: 1001; pointer-events: none; } #bezel svg { display: block; } body.no-fx ~ #bezel { display: none; }
-@media (min-width: 640px) { body:not(.no-fx) { padding: 11px 4px; box-sizing: border-box; } #burn { top: 11px; padding: 0 20px; } #banner { padding: 0 16px; } #fkeys { padding: 0 8px; } }
+@media (min-width: 640px) { body:not(.no-fx) { padding: 11px 4px 25px; box-sizing: border-box; } #burn { top: 11px; padding: 0 20px; } #banner { padding: 0 16px; } #fkeys { padding: 0 8px; } }
 @media (max-width: 639px) { #bezel { display: none; } } /* no room for it */
 @media print { #bezel { display: none !important; } body { padding: 0 !important; } }
 /* the X: the whole corner is the button */
 #cell-info .close { position: sticky; top: 0; margin: 0 -5px 0 0; padding: 0 8px; min-width: 40px; height: 16px; text-align: right; z-index: 1; }
 #teletype header { display: flex; justify-content: space-between; } #teletype .close { margin-right: -4px; padding: 0 8px; min-width: 40px; text-align: right; color: #000; text-shadow: none; }
+/* ---- auto camera, after action map */
+#shot { position: absolute; left: var(--col); right: var(--col); bottom: 85px; width: fit-content; max-width: calc(100% - 2 * var(--col) - 24px); margin: 0 auto; padding: 0 8px; text-align: center; color: var(--white); background: #000; z-index: 2; pointer-events: none; } #shot[hidden], #app:not([data-page="1"]) #shot { display: none; }
+#aftermap { display: block; width: 448px; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--dgrey); margin-bottom: 7px; } #aftertext { white-space: pre-wrap; }
+@media (max-width: 639px) { #cam-modes .wide { display: none; } #shot { left: 0; right: 0; bottom: 92px; max-width: 100%; } }
+@media print {
+  :root, html, body { background: #fff !important; color-scheme: light !important; } body { zoom: 1; height: auto; } #app > *:not(#panel), body > *:not(#app) { display: none !important; }
+  #panel .page[data-page="15"] h2, #aftermap, #aftertext { display: none; }
+  body.print-map #report { display: none; } body.print-map #aftermap { display: block; width: 100%; filter: grayscale(1) brightness(1.8) invert(1); border-color: #fff; } body.print-map #aftertext { display: block; color: #000; text-shadow: none; font-size: 14px; }
+}
+/* ---- the picture tube: hum, reflection, controls; blinking alerts, data blocks, rings, polar plot */
+#hum, #glare { position: fixed; inset: 0; pointer-events: none; z-index: 999; } #hum { display: none; overflow: hidden; }
+body.wobble:not(.no-fx):not(.reduce-motion) ~ #hum { display: block; } #hum::before { content: ""; position: absolute; left: 0; right: 0; height: 22%; background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.045), transparent); animation: hum 9s linear infinite; }
+@keyframes hum { from { top: 100%; } to { top: -22%; } }
+body.wobble:not(.no-fx):not(.reduce-motion) { animation: jitter 0.9s steps(1) infinite; } @keyframes jitter { 0%, 100% { translate: 0 0; } 23% { translate: 0.4px 0; } 41% { translate: 0 0.3px; } 67% { translate: -0.3px 0; } 82% { translate: 0.2px -0.2px; } }
+#glare { background: linear-gradient(118deg, transparent 12%, rgba(255, 255, 255, 0.02) 13% 21%, transparent 22% 24%, rgba(255, 255, 255, 0.014) 25% 29%, transparent 30%), radial-gradient(ellipse 60% 40% at 28% 6%, rgba(255, 255, 255, 0.05), transparent 70%); }
+body.no-fx ~ #glare, body.no-fx ~ #hum, body.no-fx ~ #knobs { display: none; }
+#knobs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1002; height: calc(14px * var(--s) + 2px); padding: 0 calc(12px * var(--s)); display: flex; align-items: center; gap: calc(4px * var(--s)); color: #9a968a; }
+#knobs * { font: calc(4px * var(--s))/1.1 Helvetica, Arial, sans-serif; -webkit-font-smoothing: auto; } #knobs .grow { flex: 1; }
+#knobs .tag { background: #b9b4a2; color: #26241f; padding: 1px calc(3px * var(--s)); } #knobs label { margin-left: calc(6px * var(--s)); }
+#knobs .knob { width: calc(11px * var(--s)); height: calc(11px * var(--s)); border-radius: 50%; background: #1b1a17; border: 1px solid #5c5a53; cursor: pointer; touch-action: none; } #knobs .knob:focus-visible { outline: 1px solid #b9b4a2; }
+#knobs .knob b { display: block; width: 100%; height: 100%; background: linear-gradient(#d8d4c4, #d8d4c4) 50% 12%/1px 35% no-repeat; }
+#knobs .led { width: calc(4px * var(--s)); height: calc(4px * var(--s)); border-radius: 50%; background: #55ff55; box-shadow: 0 0 4px #2fbf2f; }
+@media (max-width: 639px) { #knobs { display: none; } } @media print { #hum, #glare, #knobs { display: none !important; } }
+body.blank .blink { visibility: hidden; } #traffic .wait.blink { visibility: visible; } body.blank #traffic .wait.blink { color: var(--lred); }
+#reticle svg { display: none; position: absolute; left: 11px; top: -29px; } #reticle.block svg { display: block; } #reticle span { white-space: pre; } #reticle.block span { left: 30px; top: -42px; } #reticle.left svg { left: -29px; transform: scaleX(-1); } #reticle.left span { left: auto; right: 30px; text-align: right; }
+#ring-lbl { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; color: var(--lgrey); margin: -14px 0 0 4px; }
+#b-polar { position: absolute; right: 0; top: 14px; z-index: 1; } #board-left.polar #board-text { display: none; }
+#app:not([data-page="1"]) #ring-lbl { display: none; }
+/* ---- aircraft sheet, radar station, console log */
+#sheet, #scope-text, #paper { white-space: pre-wrap; color: var(--lgrey); } #scope { display: block; width: 288px; max-width: 100%; image-rendering: pixelated; margin: 7px 0; } #paper { padding-left: 2ch; text-indent: -2ch; }
+#sites { flex-wrap: wrap; }
+#cell-info .lvl-caution { color: var(--yellow); }

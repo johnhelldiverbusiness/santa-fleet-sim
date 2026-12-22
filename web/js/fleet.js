@@ -124,7 +124,7 @@ export function createFleetLayer(globe, routes, R, sc) {
     for (const sg of s.segs) {
       if (sg.k === 'path') {
         const quiet = sg.m === R.quiet_mode;
-        push({ t0: sg.t0, t1: sg.t1, phase: quiet ? 'quiet' : 'deliver', label: quiet ? `delivering, boom-free at Mach ${R.models[sg.m].mach}` : 'delivering', s,
+        push({ t0: sg.t0, t1: sg.t1, m: sg.m, phase: quiet ? 'quiet' : 'deliver', label: quiet ? `delivering, boom-free at Mach ${R.models[sg.m].mach}` : 'delivering', s,
           pos: (t) => pathPoint(routes, g, sg.x0 + clamp01((t - sg.t0) / Math.max(1e-9, sg.t1 - sg.t0)) * (sg.x1 - sg.x0)) });
       } else if (sg.k === 'change') {
         const p = pathPoint(routes, g, sg.x);
@@ -142,7 +142,10 @@ export function createFleetLayer(globe, routes, R, sc) {
       jet.items.push({ t0: s.failed.t, t1: s.failed.t_land, phase: 'transit', label: `out of the mission, returning to ${bases[s.failed.abort_base].code}`, pos: leg(pf, Bf), s, failed: true });
       return;
     }
-    let t = s.t_end;
+    let t = s.t_end, pE = p1;
+    if (s.again) { // back to the point that was held
+      pE = nodeXYZ(s.again.node); push({ t0: t, t1: s.again.t, phase: 'transit', label: 'back for a held delivery', pos: leg(p1, pE), s }); t = s.again.t;
+    }
     if (s.post) {
       const r = reqs.find((q) => q.kind === 'post');
       const tr = r ? tracks[r.track] : null;
@@ -153,7 +156,7 @@ export function createFleetLayer(globe, routes, R, sc) {
       const d = s.divert, at = latLonToXYZ(d.lat, d.lon, 1);
       if (d.t > t) push({ t0: t, t1: d.t, phase: 'transit', label: `returning to ${bases[d.from_base].code}`, pos: leg(p1, at), s });
       push({ t0: Math.max(t, d.t), t1: s.t_land, phase: 'transit', label: `diverting to ${bases[s.base_arr].code}, ${bases[d.from_base].code} is closed`, pos: leg(at, B1), s });
-    } else push({ t0: t, t1: s.t_land, phase: 'transit', label: `returning to ${bases[s.base_arr].code}`, pos: leg(p1, B1), s });
+    } else push({ t0: t, t1: s.t_land, phase: 'transit', label: `returning to ${bases[s.base_arr].code}`, pos: leg(pE, B1), s });
   });
   for (const f of R.jet_ferries) {
     byId.get(f.ac).items.push({ t0: f.t_dep, t1: f.t_arr, phase: 'transit', label: `repositioning ${bases[f.from].code} → ${bases[f.to].code}`,
@@ -340,7 +343,7 @@ export function createFleetLayer(globe, routes, R, sc) {
     const st = { deliver: 0, quiet: 0, refuel: 0, transit: 0, spare: 0, ground: 0, tAir: 0, tStation: 0 };
     jets.forEach((j, k) => {
       const it = current(j, t), o = k * 3;
-      if (!it) { J.pos.fill(0, o, o + 3); if (j.kind === 'jet') st.ground++; trailPos.fill(0, k * TRAIL_N * 6, (k + 1) * TRAIL_N * 6); return; }
+      if (!it || (j.kind === 'jet' && lostNow(j.id, t))) { J.pos.fill(0, o, o + 3); if (it) st[it.phase]++; else if (j.kind === 'jet') st.ground++; trailPos.fill(0, k * TRAIL_N * 6, (k + 1) * TRAIL_N * 6); return; }
       st[it.phase]++;
       J.pos.set(it.pos(t, it.t0, it.t1).map((x) => x * R_JET), o);
       J.col.set(COLORS[it.phase], o); aim(J, o, it, t);
@@ -442,6 +445,12 @@ export function createFleetLayer(globe, routes, R, sc) {
     return best;
   }
 
+  // a silent jet is off the plot; where the plan has it is the middle of the search
+  function lostNow(id, t) { return (R.lost || []).find((l) => l.jet === id && t >= l.t0 && t < l.t1) || null; }
+  function search(t) {
+    const l = (R.lost || []).find((x) => t >= x.t0 && t < x.t1), j = l && byId.get(l.jet), it = j && current(j, t); if (!it) return null;
+    return { jet: l.jet, min: t - l.t0, km: 10 + (t - l.t0) * sc.events.tonight.search_growth_km_min.value, at: it.pos(t, it.t0, it.t1) };
+  }
   function jetStatus(j, t) {
     const it = current(j, t);
     const ids = new Set(j.items.filter((x) => x.s).map((x) => x.s.id));
@@ -452,7 +461,7 @@ export function createFleetLayer(globe, routes, R, sc) {
 
   return {
     positions: { jets: J.pos, tankers: T.pos, bases: Bp.pos },
-    jets, tankers, bases, tracks, state, update, setHomes, current, busy, nodeHomes: () => nodeHomes, deliveredBy, transferredBy, missedHomes, pick, jetStatus, tankerStatus,
+    lostNow, search, jets, tankers, bases, tracks, state, update, setHomes, current, busy, nodeHomes: () => nodeHomes, deliveredBy, transferredBy, missedHomes, pick, jetStatus, tankerStatus,
     // colour each base marker ([r, g, b] 0-1 per base), or back to the default colours with null
     setBaseColors(cols) {
       bases.forEach((b, i) => Bp.col.set(cols?.[i] || (b.hq ? COLORS.hq : COLORS.base), i * 3));

@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import { buildLedger, buildFeed, zulu, hhmmZ, callSign, fmt } from './feed.js';
 import { latLonToXYZ } from './geo.js';
 import { COLOR } from './theme.js';
-import { ink, scale, pressing } from './ui.js';
+import { bestEvent, cut, keyOf as shotKey } from './director.js';
+import { ink, scale, pressing, monitor, FADE } from './ui.js';
+import { createRings } from './rings.js';
 import { speaker, setSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,13 +26,16 @@ export function createHud(ctx) {
   let rc = null; // the refuel close-up (built on first use)
 
   // ---- display settings
+  function fade() { const on = $('fx-persist').getAttribute('aria-pressed') === 'true' && !body.classList.contains('reduce-motion') && !body.classList.contains('no-fx'); globe.crt.set({ fade: on ? FADE[monitor] : 0 }); }
+  window.addEventListener('monitor', fade); for (const id of ['fx-scanlines', 'fx-motion']) $(id).addEventListener('click', () => setTimeout(fade));
   const toggles = {
     scanlines: [pref('scan', true), (on) => body.classList.toggle('no-fx', !on)],
     bloom: [pref('glow', true), (on) => { body.classList.toggle('glow', on); globe.setGlow(on); rc?.crt.set({ glow: on ? 0.3 : 0 }); }],
+    persist: [pref('persist', true), () => fade()], line: [pref('line', true), () => {}], wobble: [pref('wobble', false), (on) => body.classList.toggle('wobble', on)],
     motion: [pref('calm', matchMedia('(prefers-reduced-motion: reduce)').matches), (on) => { body.classList.toggle('reduce-motion', on); }],
     sound: [speaker.on, (on) => { if (on !== speaker.on) setSound(on); }],
   };
-  const keyOf = { scanlines: 'scan', bloom: 'glow', motion: 'calm' };
+  const keyOf = { persist: 'persist', line: 'line', wobble: 'wobble', scanlines: 'scan', bloom: 'glow', motion: 'calm' };
   for (const [name, [on, apply]] of Object.entries(toggles)) {
     const b = $(`fx-${name}`); if (!b) continue;
     b.setAttribute('aria-pressed', String(on)); apply(on);
@@ -40,7 +45,7 @@ export function createHud(ctx) {
       if (keyOf[name]) setPref(keyOf[name], v);
     });
   }
-  window.addEventListener('sound', (e) => $('fx-sound').setAttribute('aria-pressed', String(e.detail)));
+  fade(); window.addEventListener('sound', (e) => $('fx-sound').setAttribute('aria-pressed', String(e.detail)));
   const calm = () => body.classList.contains('reduce-motion');
 
   // ---- camera: smooth moves (instant in calm mode)
@@ -53,6 +58,7 @@ export function createHud(ctx) {
   const posOf = (target, t) => {
     const F = ctx.fleet();
     if (!target || !F) return null;
+    if (target.kind === 'jet') { const s = F.search(ctx.simMin()); if (s && s.jet === target.id) return s.at; }
     const P = F.positions;
     const pick = (arr, list, pred) => { const k = list.findIndex(pred); if (k < 0) return null; const p = arr.slice(k * 3, k * 3 + 3); return Math.hypot(...p) > 0.5 ? p : null; };
     if (target.kind === 'jet') return pick(P.jets, F.jets, (j) => j.kind === 'jet' && j.id === target.id) || (target.lat != null ? latLonToXYZ(target.lat, target.lon, 1) : null);
@@ -79,9 +85,20 @@ export function createHud(ctx) {
     : tg.kind === 'e25' ? callSign.e25(tg.obj.so.ac) : ['rq24', 'tinsel', 'hh28'].includes(tg.kind) ? callSign[tg.kind](tg.id - 1) : '');
   // the marker: corner brackets and the call sign, on the followed aircraft or else the selected one
   const ret = $('reticle'), retName = ret.querySelector('span');
+  const rings = createRings(globe.scene), ringLbl = $('ring-lbl');
+  // a point of the globe on the page; null when it is over the horizon or off the picture
+  function spot(p) {
+    const v = new THREE.Vector3(...p), c = globe.camera.position; if (v.clone().normalize().dot(c.clone().sub(v).normalize()) < 0) return null;
+    v.project(globe.camera); const el = globe.renderer.domElement; if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return null;
+    return `translate(${el.offsetLeft + Math.round(((v.x + 1) / 2) * el.clientWidth)}px, ${el.offsetTop + Math.round(((1 - v.y) / 2) * el.clientHeight)}px)`;
+  }
+  function drawRings(p) {
+    const q = p && rings.show(p, globe.camera.position.length()), at = q && spot(q.label); if (!p) rings.hide();
+    ringLbl.hidden = !at; if (at) { ringLbl.style.transform = at; const s = `N ${3 * q.step} KM`; if (ringLbl.textContent !== s) ringLbl.textContent = s; }
+  }
   function drawReticle() {
-    const s = ctx.selected(), tg = st.cam === 'follow' && st.follow ? st.follow : s ? asTarget(s) : null;
-    const p = tg && posOf(tg, ctx.simMin());
+    const s = ctx.selected(), tg = st.cam === 'follow' && st.follow ? st.follow : st.shot && st.shot.kind !== 'reindeer' ? st.shot : s ? asTarget(s) : null;
+    const p = tg && posOf(tg, ctx.simMin()); drawRings(tg && !st.shot ? p : null);
     if (!p) { ret.hidden = true; return; }
     const v = new THREE.Vector3(...p), c = globe.camera.position;
     const hid = v.clone().normalize().dot(c.clone().sub(v).normalize()) < 0; // over the horizon
@@ -89,7 +106,7 @@ export function createHud(ctx) {
     const el = globe.renderer.domElement;
     ret.hidden = hid || Math.abs(v.x) > 1 || Math.abs(v.y) > 1;
     ret.style.transform = `translate(${el.offsetLeft + Math.round(((v.x + 1) / 2) * el.clientWidth)}px, ${el.offsetTop + Math.round(((1 - v.y) / 2) * el.clientHeight)}px)`;
-    const n = nameOf(tg); if (retName.textContent !== n) retName.textContent = n;
+    const blk = ctx.block?.(tg), n = `${nameOf(tg)}${blk ? `\n${blk}` : ''}`; ret.classList.toggle('block', !!blk); const cd = $('cell-info'), rx = ret.getBoundingClientRect().left; ret.classList.toggle('left', !!blk && !cd.hidden && rx < cd.getBoundingClientRect().right && rx + 130 * scale > cd.getBoundingClientRect().left); if (retName.textContent !== n) retName.textContent = n;
   }
   // jump: move time to the event and the camera to what it is about
   function jump(e) {
@@ -129,6 +146,13 @@ export function createHud(ctx) {
     $('feed-count').textContent = `${n} MSGS${warn ? ` ${warn} ALERTS` : ''}`;
   }
 
+  // alerts nobody has acknowledged blink in the feed. at: the minutes they came in
+  let urgentKey = '';
+  function markUrgent(at) {
+    const key = `${[...at]}|${st.shown}|${list.children.length}`; if (key === urgentKey || pressing()) return; urgentKey = key;
+    for (const li1 of list.children) { const e = st.feed[Number(li1.dataset.i)]; li1.children[1].classList.toggle('blink', !!e && e.level === 'warning' && at.has(Math.round(e.t))); }
+  }
+
   // ---- clock: Zulu, plus the inhabited zone nearest local midnight
   function renderClock(t) {
     $('m-clock').textContent = `ZULU ${zulu(base, t, { seconds: !!ctx.live?.() })}${ctx.live?.() ? ' LIVE' : ''}`;
@@ -148,15 +172,28 @@ export function createHud(ctx) {
       if (st.follow) { selectTarget(st.follow); const p = posOf(st.follow); if (p) flyDir(p, 1.7); }
     }
     if (mode === 'refuel') openRefuel(); else closeRefuel();
+    st.shot = null; $('shot').hidden = true; if (mode === 'auto') { shown.clear(); shotAt = -Infinity; direct(performance.now()); }
+  }
+  // ---- auto camera (director.js)
+  const shown = new Set(); let shotAt = -Infinity, turn = 0;
+  function direct(now) {
+    const F = ctx.fleet(), t = ctx.simMin(); if (!F || (!ctx.playing() && st.shot)) return;
+    const e = bestEvent(st.feed, t, ctx.speed(), shown); if (!cut((now - shotAt) / 1000, e)) return;
+    let target = e?.target, text = e?.text, p = target && posOf(target, t); if (e) shown.add(shotKey(e));
+    for (let k = 0; !p && k < 3; k++) { // nothing new: go round
+      const i = turn++ % 3, up = F.jets.filter((j) => j.kind === 'jet' && (i === 0 ? /deliver|quiet/ : /refuel/).test(F.current(j, t)?.phase || ''));
+      if (i === 2) { p = F.state.reindeer; target = p && { kind: 'reindeer' }; text = 'SLEIGH 01'; } else if (up.length) { const j = up[(turn * 7) % up.length]; target = { kind: 'jet', id: j.id }; text = `${callSign.jet(j.id)} ${i ? 'REFUELING' : 'DELIVERING'}`; p = posOf(target, t); }
+    }
+    if (!p) return; shotAt = now; st.shot = target; flyDir([...p], target.kind === 'base' ? 2.1 : 1.75); $('shot').textContent = text; $('shot').hidden = false;
   }
   camBtns.forEach((b) => b.addEventListener('click', () => setCam(b.dataset.cam)));
   window.addEventListener('keydown', (e) => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && !/^(range|checkbox)$/.test(e.target.type)) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const m = { Digit0: 'free', Digit1: 'orbit', Digit2: 'follow', Digit3: 'refuel' }[e.code];
+    const m = { Digit0: 'free', Digit1: 'orbit', Digit2: 'follow', Digit3: 'refuel', Digit4: 'auto' }[e.code];
     if (m) setCam(m);
   });
-  globe.controls.addEventListener('start', () => { tween = null; if (st.cam === 'orbit') setCam('free'); });
+  globe.controls.addEventListener('start', () => { tween = null; if (st.cam === 'orbit' || st.cam === 'auto') setCam('free'); });
   function firstAirborne(kind) {
     const F = ctx.fleet(), t = ctx.simMin(); if (!F) return null;
     const L = kind === 'jet' ? F.jets : F.tankers;
@@ -277,8 +314,10 @@ export function createHud(ctx) {
       globe.camera.position.copy(d.multiplyScalar(r)); globe.controls.target.set(0, 0, 0);
       if (u >= 1) tween = null;
     }
-    if (st.cam === 'follow' && st.follow && !tween) {
-      const p = posOf(st.follow, ctx.simMin());
+    if (st.cam === 'auto') direct(now);
+    const chase = st.cam === 'follow' ? st.follow : st.cam === 'auto' && ['jet', 'spare', 'tanker'].includes(st.shot?.kind) ? st.shot : null;
+    if (chase && !tween) {
+      const p = posOf(chase, ctx.simMin());
       if (p) {
         const want = new THREE.Vector3(...p).normalize().multiplyScalar(Math.max(1.35, Math.min(2.2, globe.camera.position.length())));
         globe.camera.position.lerp(want, calm() ? 1 : 0.08);
@@ -306,6 +345,6 @@ export function createHud(ctx) {
     update(t) { renderClock(t); renderFeed(t); },
     clockOnly(t) { renderClock(t); },
     ledger: () => st.ledger, feed: () => st.feed,
-    setCam, jump, flyDir, posOf, asTarget, nameOf,
+    markUrgent, setCam, jump, flyDir, posOf, asTarget, nameOf,
   };
 }

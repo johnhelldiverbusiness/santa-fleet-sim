@@ -9,14 +9,14 @@ const gap = { text: '', cls: '' }, short = (code) => code.replace('FOB-', '');
 export const bar = (f, w) => { const n = Math.round(Math.max(0, Math.min(1, f)) * w); return '█'.repeat(n) + '░'.repeat(w - n); };
 // n: rows that fit. Blank rows go first when it is tight, then the end of the list.
 const fitRows = (rows, n) => (rows.length <= n ? rows : rows.filter((r) => r.text).slice(0, n));
-export function statusRows(E, t, { st, delivered, waiting = 0, escorts = [], home = null }, w, n = 99) {
+export function statusRows(E, t, { st, delivered, waiting = 0, urgent = false, escorts = [], home = null }, w, n = 99) {
   const con = lertcon(E, t), L = E.logistics, k = L ? Math.max(0, Math.min(L.bases[0].special_series.length - 1, Math.floor((t - L.series_t0) / L.series_step))) : 0, f = delivered / E.totals.homes;
   const shut = new Set((E.closures || []).filter((c) => t >= c.t0 && t < c.t1).map((c) => c.base)).size, sum = (g) => L.bases.reduce((a, b) => a + g(b), 0);
   const p = E.reindeer && sleighAt(E.reindeer.points, t), esc = escorts.find((e) => t >= e.join && t <= e.leave && escortAt(e, E.reindeer.points, t)), up = (E.rescues || []).filter((r) => t >= r.t_launch && t < r.t_home).length;
   return fitRows([row('LERTCON', con.level, w, con.level <= 2 ? 'bad' : con.level <= 4 ? 'care' : 'hi'), { text: con.why.slice(0, w), cls: '' }, gap,
     row('DELIVERED', fmt.pct(f), w, 'hi'), { text: bar(f, w), cls: '' }, row('', fmt.int(delivered), w), gap,
     row('JETS UP', `${st.deliver + st.quiet + st.refuel + st.transit + st.spare}/${E.totals.jets_scheduled}`, w), row('REFUELING', st.refuel, w), row('TANKERS UP', `${st.tAir}/${E.totals.tankers}`, w), row('RESCUE UP', up, w), row('BASES OPEN', `${E.bases.length - shut}/${E.bases.length}`, w, shut ? 'care' : ''),
-    ...(L ? [row('FUEL LEFT', fmt.pct(sum((b) => b.special_series[k]) / Math.max(1, sum((b) => b.fuel.special.start_kg))), w)] : []), row('TO ACKNOWLEDGE', waiting, w, waiting ? 'care' : ''), gap,
+    ...(L ? [row('FUEL LEFT', fmt.pct(sum((b) => b.special_series[k]) / Math.max(1, sum((b) => b.fuel.special.start_kg))), w)] : []), row('TO ACKNOWLEDGE', waiting, w, waiting ? `care${urgent ? ' blink' : ''}` : ''), gap,
     ...(p ? [row('SLEIGH 01', fmt.latlon(p.lat, p.lon).replace(/°/g, ''), w), row('ESCORT', esc ? escortSign(esc) : 'NONE', w), gap] : []),
     ...(home ? [row('HOME', home.name.toUpperCase().slice(0, w - 5), w), row('', home.left, w, 'hi')] : [])], n);
 }
@@ -45,4 +45,10 @@ export function standDownLines(E, { delivered, last }) {
   const D = (x) => dtg(E.time_base_utc, x), two = (a, b) => `${`${a} `.padEnd(26, '.')} ${b}`, F = E.failures.filter((f) => !f.grounded), ej = F.filter((f) => f.eject).length, missed = E.totals.missed_homes || 0;
   const whole = Math.abs(E.totals.homes - missed - delivered) < 2 ? E.totals.homes - missed : delivered;
   return ['NORAD CMOC', 'TO ALCON', '', 'STAND DOWN', '', two('LAST DELIVERY', D(last)), two('LAST AIRCRAFT DOWN', D(lastDown(E))), '', two('HOMES DELIVERED', fmt.int(whole)), two('HOMES MISSED', fmt.int(missed)), two('JETS OUT', F.length), two('CREWS RECOVERED', `${(E.rescues || []).length} OF ${ej}`), '', missed ? 'MISSION COMPLETE WITH LOSSES.' : 'MISSION COMPLETE.', 'WATCH RELIEVED.'];
+}
+// a track's data block: flight level and ground speed (Mach while it holds behind the tanker), worked out from where it was and will be. it: its present leg
+export function dataBlock(it, t, alt_m, mach = null) {
+  if (!it?.pos) return null; const a = Math.max(it.t0, t - 0.1), b = Math.min(it.t1, t + 0.1); if (b - a < 1e-3) return null;
+  const p = it.pos(a, it.t0, it.t1), q = it.pos(b, it.t0, it.t1), kt = (((Math.hypot(...p.map((x, i) => x - q[i])) * 6371) / (b - a)) * 60) / 1.852;
+  return `FL${String(Math.round(alt_m / 30.48)).padStart(3, '0')}${kt >= 50 ? ` ${Math.round(kt / 10) * 10}KT` : mach ? ` M${mach}` : ''}`;
 }

@@ -119,6 +119,14 @@ The setting is fiction; this project is not connected to NORAD. Details: `ASSUMP
 - **Links**: click any call sign, base, sector or track in any text to see it on the map.
 - **The map** shows weather, hazards and borders in full only when zoomed in. Aircraft point where they fly, with a 600 km trail.
 - **Stand down**: when the last aircraft lands the clock stops, the stand-down message comes in, then the morning report. `OFF` switches the terminal off; any key starts it again.
+- **Countdown**: after the codes the last hour runs at 100x while the bases report ready, then the usual speed.
+- **Auto camera** (key 4, `CAM AUTO`): goes to whatever matters most; drag the globe to take over.
+- **After action map** (`MAP`): the night so far on one page, below the morning report, with its own print button.
+- **Room sound** (`ROOM`, off at first): hum, keyboards, a telephone now and then, all made in the browser.
+- **Tube**: white, green or amber phosphor, each with its own afterglow; brightness and contrast knobs under the glass; hum bar off at first (Setup).
+- **Map marks**: range rings and a data block (level, speed) on what you select; `POLAR` shows the War Room map from above the pole.
+- **Random nights only**: a jet may go silent (search area on the maps), a tanker run short, a child be awake. Never on 24-25 December. Settings: `events.tonight`.
+- **More screens**: `SHEET SLEIGH 214` one jet's status, `RADAR THULE` (key R) what one real site can see, `LOG` (key L) the console printer and `TEAR` to save it, `CALL FOB-RUS-2` to telephone a base.
 - `REPLAY`: the night in 60 seconds, then the stand-down and the morning report. `REPORT` (screen 15) prints on one page.
 - `WALL`: full-screen display that changes screen every 20 seconds; any key ends it. `RADIO`: alerts read aloud by a voice on this computer.
 - Real storms move tanker tracks, fighters escort SLEIGH 01 over North America, and tankers close to real aircraft raise a TRAFFIC alert.

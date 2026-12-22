@@ -44,12 +44,14 @@ function initMask() {
 
 // ---- monitor: the colour EGA display, or a one-colour one (green P39 or amber P134 phosphor) with normal and bright text
 export const MONITORS = { ega: null, green: { lo: '#00a838', hi: '#5cff7a' }, amber: { lo: '#b06c00', hi: '#ffc040' } };
+export const FADE = { ega: 0.35, green: 0.9, amber: 0.6 }; // seconds the phosphor takes to die down: P4, P39, P134
 export let monitor = 'ega';
 const BRIGHT = new Set(['white', 'yellow', 'lgreen', 'lcyan', 'lred', 'lmagenta', 'lblue']);
 // colour of a palette entry on the current monitor
 export function ink(name) {
   const m = MONITORS[monitor];
   if (!m) return EGA[LONG[name] || name];
+  if (!COLOR && (name === 'yellow' || name === 'lred')) return EGA[LONG[name] || name]; // alerts keep their colour
   return ['black', 'blue', 'red'].includes(name) ? '#000000' : BRIGHT.has(name) ? m.hi : m.lo;
 }
 export const LONG = { lgrey: 'lightgrey', dgrey: 'darkgrey', lblue: 'lightblue', lgreen: 'lightgreen', lcyan: 'lightcyan', lred: 'lightred', lmagenta: 'lightmagenta' };
@@ -58,7 +60,7 @@ export function setMonitor(name) {
   monitor = name in MONITORS ? name : 'ega';
   for (const k of INKS) document.documentElement.style.setProperty(`--${k}`, ink(k));
   document.body.classList.toggle('mono', monitor !== 'ega');
-  dispatchEvent(new CustomEvent('monitor', { detail: MONITORS[monitor] }));
+  dispatchEvent(new CustomEvent('monitor', { detail: MONITORS[monitor] && { ...MONITORS[monitor], alerts: !COLOR } }));
 }
 
 // ---- code page 437: the characters the PC had. Anything else is written the way people did then.

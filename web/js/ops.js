@@ -26,6 +26,7 @@ export function lertcon(E, t) {
   if (shut.length) return of(3, `${shut[0]} CLOSED${shut.length > 1 ? ` +${shut.length - 1}` : ''}`);
   const open = E.failures.filter((f) => t >= f.t && t < spareJoin(E, f) && t < E.sectors[f.sector].window_end);
   if (open.length) return of(3, `SECTOR ${open[0].sector + 1} WITHOUT A JET`);
+  const mute = (E.lost || []).find((l) => t >= l.t0 && t < l.t1); if (mute) return of(3, `LOST: ${callSign.jet(mute.jet)}`);
   const fc = (E.closures || []).find((c) => t >= c.known && t < c.t0);
   if (fc) return of(4, `STORM FORECAST ${code(fc.base)}`);
   return of(5, 'NORMAL');
@@ -90,6 +91,12 @@ export function buildTraffic(E, { orders = [], results = new Map(), authorized =
     }
     if (f.missed_homes > 0) add(s.window_end, 'O', HQ, 'ALCON', 'HOMES MISSED', [`SECTOR ${f.sector + 1}: ${fmt.int(f.missed_homes)} HOMES. WINDOW CLOSED ${D(s.window_end)}.`], { ack: true, alert: true });
   }
+  for (const l of E.lost || []) {
+    const who = callSign.jet(l.jet); add(l.t0, 'O', HQ, 'ALCON', 'LOST CONTACT', [`${who}, SECTOR ${l.sector + 1}. LAST REPORT ${D(l.t0)}.`, 'ALL AIRCRAFT LISTEN AND REPORT.'], { ack: true });
+    if (!l.down) add(l.t1, 'P', who, HQ, 'CONTACT REGAINED', [`RADIO FAULT. SECTOR ${l.sector + 1} ON SCHEDULE.`]);
+  }
+  for (const h of E.shortages || []) add(h.t, 'P', callSign.tanker(E.sorties[h.sortie].ac), HQ, 'SHORT OF FUEL', [`TRACK ${E.tracks[h.track].name}. RTB ${B[E.sorties[h.sortie].base].code}.`, ...h.moved.map((m) => `${callSign.jet(E.sectors[m.sector].jet)} TO TRACK ${E.tracks[m.track].name} ${D(m.t)}.`)]);
+  for (const a of E.again || []) add(a.t_hold, 'R', E.sectors[a.sector].jet != null ? callSign.jet(E.sectors[a.sector].jet) : `SECTOR ${a.sector + 1}`, HQ, 'DELIVERY HELD', [`CHILD AWAKE, ${place(a.lat, a.lon)}.`, `RETURN ${D(a.t)}.`]);
   for (const r of E.rescues || []) {
     const who = callSign.hh28(r.hh28);
     add(r.t_scene, 'P', who, HQ, 'ON SCENE', [`${place(r.at_lat, r.at_lon)}, ${D(r.t_scene)}.`]);

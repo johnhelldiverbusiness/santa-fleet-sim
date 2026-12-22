@@ -136,13 +136,14 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
 
   const borders = new THREE.Group(), inland = new THREE.Group();
   scene.add(borders); borders.add(inland);
+  const drawn = []; let drawT = null; const DRAW_MS = 1800; // the outlines are drawn in, line after line
   getJSON('./data/borders.json').then((rings) => {
     const { coast: c0, inland: i0 } = splitBorders(rings), up = (l) => l.flatMap(([a, b, c, d]) => [...latLonToXYZ(b, a, 1.0008), ...latLonToXYZ(d, c, 1.0008)]);
     const coast = up(c0);
     for (const [pts, color, group] of [[up(i0), 0x555555, inland], [coast, COLOR ? 0x555555 : 0xaaaaaa, COLOR ? borders : scene]]) {
       const bg = new THREE.BufferGeometry();
       bg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      group.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color })));
+      group.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color }))); drawn.push(bg);
     }
   });
 
@@ -177,7 +178,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
     }
   });
 
-  const frameHandlers = [];
+  const frameHandlers = [], lastCam = new THREE.Vector3();
   (function loop(now) {
     requestAnimationFrame(loop); // first, so one bad frame can never stop the globe
     for (const f of frameHandlers) {
@@ -186,6 +187,8 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
     controls.update();
     const close = camera.position.length() < DETAIL; uniforms.near.value = close ? 1 : 0; inland.visible = COLOR || close;
     if (aurora && !document.body.classList.contains('reduce-motion')) aurora.time.value = now / 1000;
+    if (drawT !== null && drawn.length) { drawT ||= now; const u = (now - drawT) / DRAW_MS; for (const g of drawn) g.setDrawRange(0, u >= 1 ? Infinity : 2 * Math.floor((u * g.attributes.position.count) / 2)); if (u >= 1) drawT = null; }
+    crt.set({ moving: lastCam.distanceToSquared(camera.position) > 1e-8 }); lastCam.copy(camera.position);
     crt.render(scene, camera);
   })(performance.now());
 
@@ -204,6 +207,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
     },
     setRain(L) { rainTex.image.data.set(L.map((v) => v * 40)); rainTex.needsUpdate = true; },
     realAurora() { if (aurora) aurora.mesh.visible = false; }, // the painted one makes way for NOAA's
+    drawIn() { if (!document.body.classList.contains('reduce-motion')) drawT = 0; },
     heatUpdated() { heatTex.needsUpdate = true; },
     setGlow(on) { crt.set({ glow: on ? 0.3 : 0 }); },
     crt,

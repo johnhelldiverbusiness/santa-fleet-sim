@@ -1571,6 +1571,15 @@
   },
   "events": {
     "tonight": {
+      "incidents": { "value": false, "unit": "", "note": "Lost contact, a tanker short of fuel, a child awake: switched on by the page for random nights, never on Christmas or the standard night." },
+      "lost_chance": { "value": 0.5, "unit": "", "note": "Chance that one jet stops reporting tonight (estimate, for something to watch)." },
+      "lost_min": { "value": 30, "unit": "min", "note": "Shortest silence (estimate)." },
+      "lost_max": { "value": 90, "unit": "min", "note": "Longest silence (estimate)." },
+      "lost_down_share": { "value": 0.25, "unit": "", "note": "Share of silent jets whose crew is found down rather than back on the air (estimate)." },
+      "search_growth_km_min": { "value": 8, "unit": "km/min", "note": "How fast the search area round the planned position grows (estimate: a small error in heading and speed at Mach 6)." },
+      "shortage_chance": { "value": 0.5, "unit": "", "note": "Chance that one tanker comes up short of fuel tonight (estimate)." },
+      "awake_per_night": { "value": 3, "unit": "", "note": "Delivery points where a child is awake tonight; the jet comes back later (estimate)." },
+      "awake_max_homes": { "value": 3000, "unit": "homes", "note": "Only points of up to this many homes are held (game setting)." },
       "storms": { "value": true, "unit": "", "note": "Storms close bases tonight, with the same chances and lengths as the Monte Carlo below (needs the weather and spares layers)." },
       "ejections": { "value": true, "unit": "", "note": "Some of tonight's jet failures end in an ejection and a rescue, with the same share as the Monte Carlo." },
       "seed": { "value": 2, "unit": "", "note": "Seed for tonight's storms and ejections. Chosen by hand from seeds 1-24 so the default night has storms and a rescue to watch: an eventful night, not a typical one." },

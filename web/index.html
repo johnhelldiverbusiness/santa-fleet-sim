@@ -22,17 +22,18 @@
 <div id="banner" role="banner"><span>NORAD CMC</span><span>TOP SECRET NOFORN</span><span id="b-screen"></span></div>
 <div id="status-row"><span id="m-clock">-</span><span id="goto"><button data-goto="11" title="Key B">War room</button> <button data-goto="12" title="Key M">Messages</button> <button data-goto="13" title="Key W">Weather</button> <button data-goto="14" title="Key A">Air</button></span><span id="m-done"></span></div>
 <main id="app" data-page="1">
-  <div id="board" hidden><div id="board-left"><canvas id="board-map" aria-label="World map with tonight's aircraft"></canvas><div id="board-alert" role="alert" hidden><span id="board-alert-text"></span><button id="board-ack">Ack</button></div><div id="board-zoom" hidden>CLICK MAP FOR WORLD</div><div id="board-clocks"></div><pre id="board-con"></pre><pre id="board-text"></pre></div><pre id="board-bases"></pre></div>
+  <div id="board" hidden><div id="board-left"><canvas id="board-map" aria-label="World map with tonight's aircraft"></canvas><div id="board-alert" role="alert" hidden><span id="board-alert-text"></span><button id="board-ack">Ack</button></div><button id="b-polar" aria-pressed="false" title="Seen from above the North Pole">Polar</button><div id="board-zoom" hidden>CLICK MAP FOR WORLD</div><div id="board-clocks"></div><pre id="board-con"></pre><pre id="board-text"></pre></div><pre id="board-bases"></pre></div>
   <div id="globe-wrap">
     <canvas id="globe" aria-label="Globe"></canvas>
-    <div id="reticle" hidden aria-hidden="true"><i></i><span></span></div>
-    <div id="cam-modes" role="group" aria-label="Camera"><button data-cam="free" aria-pressed="true" title="Key 0: drag to turn">Free</button><button data-cam="orbit" aria-pressed="false" title="Key 1: slow orbit">Orbit</button><button data-cam="follow" aria-pressed="false" title="Key 2: follow the selected aircraft">Follow</button><button data-cam="refuel" aria-pressed="false" title="Key 3: close-up of a refueling">Refuel</button><button class="narrow" data-goto="11" title="Key B">Board</button><button class="narrow" data-goto="12" title="Key M">Messages</button><button class="narrow" data-goto="13">Weather</button><button class="narrow" data-goto="14">Air</button></div>
+    <div id="reticle" hidden aria-hidden="true"><svg width="18" height="18" shape-rendering="crispEdges"><path d="M0 18L17 1" fill="none" stroke="currentColor"/></svg><i></i><span></span></div><div id="ring-lbl" hidden aria-hidden="true"></div>
+    <div id="cam-modes" role="group" aria-label="Camera"><button data-cam="free" aria-pressed="true" title="Key 0: drag to turn">Free</button><button data-cam="orbit" aria-pressed="false" title="Key 1: slow orbit">Orbit</button><button data-cam="follow" aria-pressed="false" title="Key 2: follow the selected aircraft">Follow</button><button data-cam="refuel" aria-pressed="false" title="Key 3: close-up of a refueling">Refuel</button><button class="wide" data-cam="auto" aria-pressed="false" title="Key 4: goes where something happens">Auto</button><button class="narrow" data-goto="11" title="Key B">Board</button><button class="narrow" data-goto="12" title="Key M">Messages</button><button class="narrow" data-goto="13">Weather</button><button class="narrow" data-goto="14">Air</button></div>
     <section id="feed" aria-label="Alert feed"><header><span>ALERT FEED</span><span id="feed-count"></span></header><ol id="feed-list"></ol></section>
     <div id="radar-wrap" class="idle"><canvas id="radar" width="96" height="96" aria-label="Radar around the selected aircraft"></canvas><div class="cap" id="radar-cap">NO TRACK</div></div>
     <div id="refuel-cam" hidden><canvas id="refuel-canvas"></canvas><div class="cap" id="refuel-cap"></div></div>
     <section id="teletype" hidden aria-label="Teletype"><header><span>TELETYPE</span><button id="tt-close" class="close" aria-label="Close">X</button></header><pre id="tt-out"></pre></section>
     <pre id="desk-status" aria-label="Status"></pre><pre id="desk-next" aria-label="Next"></pre>
     <div id="home-line" hidden></div>
+    <div id="shot" hidden></div>
     <div id="legend" aria-label="Heat map legend" hidden><div>Homes per cell</div><div id="legend-ramp"></div></div>
     <div id="cell-info" hidden></div>
     <div id="loading">LOADING</div>
@@ -224,14 +225,16 @@
     <section><h2>Map layers</h2><fieldset id="layers"><label><input type="checkbox" name="airtraffic" checked> Civil air traffic</label><label><input type="checkbox" name="rain" checked> Rain and snow</label><label><input type="checkbox" name="hazards" checked> Hazard areas</label><label><input type="checkbox" name="aurora" checked> Aurora</label><label><input type="checkbox" name="lights"> City lights</label><label><input type="checkbox" name="band" checked> Midnight band</label><label><input type="checkbox" name="window" checked> Window open</label><label><input type="checkbox" name="heat"> Homes heat map</label><label><input type="checkbox" name="routes"> Routes</label><label><input type="checkbox" name="jets" checked> Jets</label><label><input type="checkbox" name="tankers" checked> Tankers and tracks</label><label><input type="checkbox" name="bases" checked> Bases</label><label><input type="checkbox" name="reindeer" checked> Original sleigh</label><label><input type="checkbox" name="e25" checked> E-25 command</label><label><input type="checkbox" name="rq24"> RQ-24 scouts</label><label><input type="checkbox" name="tinsel"> Tinsel relays</label><label><input type="checkbox" name="hh28"> HH-28 rescue cover</label><label><input type="checkbox" name="basefuel"> Base fuel level</label><label><input type="checkbox" name="borders" checked> Borders</label></fieldset></section>
     <section><h2>Display and sound</h2>
       <div class="btn-row" id="styles" role="group" aria-label="Style"><span class="lbl">Style</span><button data-style="military">Military</button><button data-style="color">Color</button></div>
-      <div class="btn-row" id="monitors" role="group" aria-label="Monitor"><span class="lbl">Monitor</span><button data-monitor="ega" aria-pressed="true">Grey</button><button data-monitor="green" aria-pressed="false">Green</button><button data-monitor="amber" aria-pressed="false">Amber</button></div>
+      <div class="btn-row" id="monitors" role="group" aria-label="Monitor"><span class="lbl">Monitor</span><button data-monitor="ega" aria-pressed="true">White</button><button data-monitor="green" aria-pressed="false">Green</button><button data-monitor="amber" aria-pressed="false">Amber</button></div>
       <div class="btn-row" id="fx-toggles" role="group" aria-label="Display settings"><span class="lbl">Tube</span>
         <button id="fx-scanlines" aria-pressed="true" title="Scanlines, dot mask, rounded corners and flicker">CRT</button>
         <button id="fx-bloom" aria-pressed="true" title="Phosphor glow">Glow</button>
         <button id="fx-motion" aria-pressed="false" title="No flicker, blinking or automatic camera moves">Calm</button>
         <button id="fx-sound" aria-pressed="false" title="PC speaker">Speaker</button></div>
-      <div class="btn-row"><span class="lbl">Alerts</span><button id="b-teletype" aria-pressed="true" title="Urgent messages print on the globe">Teletype</button><button id="b-radio" aria-pressed="false" title="Alerts read aloud">Radio</button></div>
+      <div class="btn-row"><span class="lbl">Picture</span><button id="fx-persist" aria-pressed="true" title="Moving aircraft leave a fading trail">Afterglow</button><button id="fx-line" aria-pressed="true" title="Screens come in at line speed">Slow line</button><button id="fx-wobble" aria-pressed="false" title="Unsteady picture and hum bar">Hum bar</button></div>
+      <div class="btn-row"><span class="lbl">Alerts</span><button id="b-teletype" aria-pressed="true" title="Urgent messages print on the globe">Teletype</button><button id="b-radio" aria-pressed="false" title="Alerts read aloud">Radio</button><button id="b-room" aria-pressed="false" title="Hum, keyboards, telephones">Room sound</button></div>
       <div class="btn-row"><span class="lbl">Show</span><button id="b-replay">Replay 60 sec</button><button id="b-wall">Wall display</button><button data-goto="15">Morning report</button></div>
+      <div class="btn-row"><span class="lbl">Screens</span><button data-goto="16">Aircraft</button><button data-goto="17" title="Key R">Radar</button><button data-goto="18" title="Key L">Log</button></div>
       <div class="btn-row"><span class="lbl">Power</span><button id="b-reboot">Restart</button><button id="b-off">Off</button></div>
       <div class="btn-row"><span class="lbl">Windows</span><button id="b-windows">Put back</button></div></section>
     <section><h2>Scenario</h2>
@@ -249,6 +252,23 @@
     <h1>Morning report</h1>
     <pre id="report"></pre>
     <div class="btn-row"><button id="b-print">Print</button></div>
+    <h2>After action map</h2><canvas id="aftermap" aria-label="Map of the night"></canvas><pre id="aftertext"></pre>
+    <div class="btn-row"><button id="b-printmap">Print map</button></div>
+  </div>
+  <div class="page" data-page="16" hidden>
+    <h1>Aircraft status</h1>
+    <pre id="sheet"></pre>
+    <div class="btn-row"><button id="sheet-prev">Previous</button><button id="sheet-next">Next</button><button id="sheet-go">Show on map</button></div>
+  </div>
+  <div class="page" data-page="17" hidden>
+    <h1>Radar station</h1>
+    <div class="btn-row" id="sites"></div>
+    <canvas id="scope" width="288" height="288" aria-label="Radar picture of one station"></canvas><pre id="scope-text"></pre>
+  </div>
+  <div class="page" data-page="18" hidden>
+    <h1>Console log</h1>
+    <div class="btn-row"><button id="b-tear">Tear off</button></div>
+    <pre id="paper"></pre>
   </div>
   <div class="page" data-page="14" hidden>
     <h1>Air traffic</h1>

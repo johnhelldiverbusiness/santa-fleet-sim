@@ -138,6 +138,19 @@ export function buildFeed(E, ledger, { milestones = [100e6, 200e6, 300e6], group
     if (sp && f.behind_min >= 1) push(sp.t_join, 'caution', 'behind', `SECTOR ${f.sector + 1} BEHIND SCHEDULE, ${fmt.dur(f.behind_min)}`, { kind: 'spare', id: sp.id }, x);
     void s;
   }
+  for (const l of E.lost || []) {
+    const tg = { kind: 'jet', id: l.jet }, who = callSign.jet(l.jet), x = { sector: l.sector };
+    push(l.t0, 'caution', 'lost', `NO CONTACT ${who}, SECTOR ${l.sector + 1}. SEARCHING`, tg, x);
+    if (!l.down) push(l.t1, 'info', 'found', `${who} BACK ON THE AIR, RADIO FAULT`, tg, x);
+  }
+  for (const h of E.shortages || []) {
+    const so = E.sorties[h.sortie], to = [...new Set(h.moved.map((m) => T[m.track].name))];
+    push(h.t, 'caution', 'short', `${callSign.tanker(so.ac)} SHORT OF FUEL, TRACK ${T[h.track].name}. ${h.moved.length} JET${h.moved.length > 1 ? 'S' : ''} TO ${to.join(', ')}`, { kind: 'tanker', id: so.ac });
+  }
+  for (const a of E.again || []) {
+    const tg = { kind: 'node', id: a.node }, x = { sector: a.sector }; push(a.t_hold, 'info', 'hold', `SECTOR ${a.sector + 1} HOLD ${fmt.latlon(a.lat, a.lon)}: CHILD AWAKE`, tg, x);
+    push(a.t, 'info', 'released', `SECTOR ${a.sector + 1} HOLD CLEARED, ${fmt.int(a.homes)} HOMES DELIVERED`, tg, x);
+  }
   for (const c of E.closures || []) {
     const n = E.sectors.filter((s) => s.divert && !s.failed && s.divert.from_base === c.base).length + E.sorties.filter((k) => k.divert?.from_base === c.base).length;
     const tg = { kind: 'base', id: c.base };

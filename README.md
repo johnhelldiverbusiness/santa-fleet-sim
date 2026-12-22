@@ -1,0 +1,74 @@
+# Operation Silent Night — Santa Fleet Simulation
+
+A physics-grounded mission-planning tool that happens to be about Santa. Every tunable number lives in
+`scenario.json` (value, unit, note); every assumption, with its source and range, is in `ASSUMPTIONS.md`.
+
+## Layout
+
+- `scenario.json` — all tunables
+- `ASSUMPTIONS.md` — each assumption, value, source, low/high range, sensitivity
+- `pipeline/` — Python data step (population, age, time zones → homes per cell)
+- `web/` — the app (plain ES modules, Three.js from a CDN, no build step)
+- `tests/` — pytest (`tests/*.py`) and Vitest (`tests/js/*.test.js`)
+- `data/raw/` — downloaded source data (not committed); `data/processed/` — intermediate outputs
+
+## Run it
+
+```sh
+# one-time setup
+/opt/homebrew/bin/python3.12 -m venv .venv
+.venv/bin/pip install numpy pandas scipy rasterio shapely pyproj pyshp tzdata requests pytest
+npm install
+
+# data (Stage 1) — downloads listed in ASSUMPTIONS.md A1-A3 go into data/raw first
+.venv/bin/python pipeline/fetch_age.py
+.venv/bin/python pipeline/build_homes.py
+.venv/bin/python pipeline/build_tz_grid.py   # Stage 2: UTC offset per cell
+.venv/bin/python pipeline/build_routes.py    # Stage 3: clusters, routes, sectors, fleet
+.venv/bin/python pipeline/build_fleet.py     # Stage 4: fuel, refuelling, tanker tracks, bases, schedules (reference)
+.venv/bin/python pipeline/build_inputs.py    # Stage 5: base candidates, airline corridors, GFS winds (needs internet, ~5 min)
+
+# tests
+.venv/bin/python -m pytest -q tests
+npx vitest run
+node tests/browser/click_jet.mjs   # headless browser check (server must be running)
+
+# app — serve the project root so the page can read scenario.json
+.venv/bin/python -m http.server 8765
+open http://localhost:8765/web/
+```
+
+## Stages
+
+1. **Data** — done: homes per grid cell, real delivery window, globe heat map
+2. **Globe** — done: day/night Earth, city lights, local-midnight band on real zones, open-window shading, time
+   slider with 1×–10,000× playback. URL options: `?t=2026-12-24T23:00Z&play=0&speed=100&layers=heat,band&lat=40&lon=-75`
+3. **Routes** — done: 0.5° delivery clusters, nearest-neighbor + 2-opt tours per UTC offset, one sector per jet,
+   fleet from route length and speed (79 dedicated, 28 with reuse), jets and trails on the globe, delivery counters
+4. **Fuel and tankers** — done: SR-72S fuel model calibrated on the SR-71, 50.7 min refuel cycle, 135 tanker tracks,
+   30 forward bases from the optimiser, 89 jets and 271 tankers, jets, tankers and bases clickable on the globe
+5. **Realism layers** — done: the night runs in the browser (Web Worker) with nine toggles (present release,
+   sonic booms a/b, heat, crew, refuelling, weather, airspace, spares, reindeer) and a fleet breakdown per layer.
+   URL options: `?realism=all` or `?realism=refuel,crew` and `&boom=magic`
+6. **Support fleet** — done: E-25 command (moving regions with controller capacity), RQ-24 scouting routes,
+   Tinsel relay double cover, C-26 pre-season airlift, HH-28 rescue sites and alert orbits (every route point within
+   3 h), C-27 crew shuttles; each sized from the simulated night and drawn on the globe (`layers=e25,rq24,tinsel,hh28`)
+7. **Logistics** — done: fuel production sites, supply ships and C-26 legs, special and jet fuel at every base through
+   the night, parking and bays with queues, de-icing, maintenance hours and spare parts, people, food and power, the
+   season timeline, cost in cookies; random events with responses and a Monte Carlo (500 nights + spare search for 99.9%)
+8. **Aircraft viewer** — done: `web/viewer.html`, all eight aircraft as simple models at true scale (fitted to
+   `viewer.*` in `scenario.json`) with a person, an elf and Rudolph; spec cards (job, size, speed, range, crew, fleet
+   from tonight's simulation); a refuelling view with the boom hooked up and night-vision goggles for the IR beacon.
+   URL options: `viewer.html?view=refuel`, `?realism=all`
+9. **Dashboard and polish** — done: mission tiles (homes, fleets, elves, fuel, chance of a perfect night, cookies),
+   live tiles for aircraft on the ground (cooling, servicing, parked), ground crew at work and regions that missed
+   their window; a "Base fuel now" globe layer and live base cards (fuel, parking, open bays); scenario save, load
+   (checked against the default scenario) and reset; a one-page "Mission summary" PNG export (A4 landscape, 150 dpi)
+10. **Visual pass** — done: what a mid-1980s IBM PC with EGA could show, on both pages: a 640 x 350, 16-colour EGA
+   framebuffer with ordered dithering and a CRT shader, wireframe aircraft, the IBM EGA 8x14 font, a BIOS boot
+   screen, a classification banner, scanlines with an off switch, reduce-motion; call signs everywhere (SLEIGH 101, MISTLETOE 01, ...), a Zulu
+   mission clock, an alert feed built only from the simulation's events (click a line to jump there), camera modes
+   (orbit, follow, refuel cam with the real models, cinematic cuts between real moments; keys 0–4), a radar of nearby
+   aircraft, aurora, blinking hex bases, refuel and shuttle arcs, optional sound; rebuilt aircraft models with
+   working parts, IR-only lights, low-vis markings, UV-only candy-cane stripes, and the original sleigh. No simulation
+   numbers changed. Details and checks: ASSUMPTIONS.md, "Visual pass".

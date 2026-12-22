@@ -1,0 +1,1852 @@
+{
+  "_about": "Every tunable number in the simulation. Each leaf is {value, unit, note}. SI units inside the code. Stages 2-9 add sections here.",
+  "meta": {
+    "scenario_name": {
+      "value": "Operation Silent Night — baseline",
+      "unit": "text",
+      "note": "Shown in the UI and exports"
+    },
+    "year": {
+      "value": 2026,
+      "unit": "year",
+      "note": "Christmas Eve of this year; time-zone rules (DST etc.) are evaluated for these dates"
+    }
+  },
+  "data": {
+    "grid_deg": {
+      "value": 0.25,
+      "unit": "deg",
+      "note": "Simulation grid cell size; GHSL 30-arcsecond pixels are summed into these cells"
+    },
+    "population_source": {
+      "value": "GHS-POP R2023A, epoch 2025, 30 arcsec, EPSG:4326",
+      "unit": "text",
+      "note": "See ASSUMPTIONS.md A1 for why GHSL over GPW v4 / WorldPop"
+    },
+    "age_reference_year": {
+      "value": 2024,
+      "unit": "year",
+      "note": "Most recent World Bank year used for age structure (falls back to latest non-empty value)"
+    },
+    "share_of_15_19_under_18": {
+      "value": 0.6,
+      "unit": "fraction",
+      "note": "Ages 15, 16, 17 out of the 15-19 band (assumes even spread across single years)"
+    },
+    "coast_snap_km": {
+      "value": 25,
+      "unit": "km",
+      "note": "Populated pixels that fall in the sea or a bay on the generalized 1:10m coastline take the nearest country within this distance"
+    },
+    "child_share_override_by_country": {
+      "value": {
+        "TWN": 0.14
+      },
+      "unit": "fraction under 18",
+      "note": "Territories the World Bank omits but that are too big for the regional average. Taiwan: MOI household registration 2024, 0-14 ~11.6% + ages 15-17 ~2.4% (approx.)"
+    },
+    "child_share_fallback": {
+      "value": 0.3,
+      "unit": "fraction",
+      "note": "Under-18 share used only when a territory has no World Bank data, no override, and no regional average"
+    }
+  },
+  "delivery_window": {
+    "date_local": {
+      "value": "2026-12-24",
+      "unit": "date",
+      "note": "Local calendar date the window opens"
+    },
+    "local_start": {
+      "value": "22:00",
+      "unit": "local time (HH:MM)",
+      "note": "Kids asleep from here"
+    },
+    "local_end": {
+      "value": "05:00",
+      "unit": "local time (HH:MM), next day",
+      "note": "Last delivery before kids wake"
+    }
+  },
+  "households": {
+    "santa_visit_share_global_multiplier": {
+      "value": 1.0,
+      "unit": "factor",
+      "note": "Global slider; multiplies every regional/country share, result clamped to [0,1]"
+    },
+    "santa_visit_share_by_region": {
+      "unit": "fraction of children",
+      "note": "Default = approx. share of population that is Christian (Pew 2011, 2010 data), rounded and nudged up where secular Christmas is common. Keys are Natural Earth REGION_WB values.",
+      "value": {
+        "North America": 0.85,
+        "Latin America & Caribbean": 0.9,
+        "Europe & Central Asia": 0.7,
+        "Sub-Saharan Africa": 0.63,
+        "East Asia & Pacific": 0.12,
+        "South Asia": 0.03,
+        "Middle East & North Africa": 0.04,
+        "Antarctica": 1.0,
+        "_default": 0.3
+      }
+    },
+    "santa_visit_share_by_country": {
+      "unit": "fraction of children",
+      "note": "Overrides by ISO 3166-1 alpha-3 code where the region average is clearly wrong (estimates).",
+      "value": {
+        "PHL": 0.9,
+        "AUS": 0.8,
+        "NZL": 0.8,
+        "PNG": 0.9,
+        "FJI": 0.7,
+        "SLB": 0.9,
+        "VUT": 0.9,
+        "WSM": 0.95,
+        "TON": 0.95,
+        "KIR": 0.95,
+        "FSM": 0.95,
+        "MHL": 0.95,
+        "PLW": 0.9,
+        "ASM": 0.95,
+        "GUM": 0.9,
+        "TLS": 0.95,
+        "JPN": 0.5,
+        "KOR": 0.4,
+        "SGP": 0.4,
+        "HKG": 0.3,
+        "TWN": 0.15,
+        "LBN": 0.4,
+        "ARM": 0.9,
+        "GEO": 0.85,
+        "RUS": 0.6,
+        "UKR": 0.8,
+        "BLR": 0.8,
+        "KAZ": 0.3,
+        "UZB": 0.05,
+        "TKM": 0.05,
+        "TJK": 0.03,
+        "KGZ": 0.1,
+        "AZE": 0.05,
+        "TUR": 0.02,
+        "ALB": 0.4,
+        "XKX": 0.05,
+        "BIH": 0.5,
+        "NGA": 0.46,
+        "ETH": 0.62,
+        "TCD": 0.4,
+        "NER": 0.01,
+        "MLI": 0.03,
+        "SEN": 0.05,
+        "SOM": 0.01,
+        "SDN": 0.05,
+        "MRT": 0.01,
+        "GMB": 0.05,
+        "GIN": 0.1,
+        "BFA": 0.25,
+        "DJI": 0.02,
+        "COM": 0.01,
+        "IND": 0.03,
+        "LKA": 0.08
+      }
+    },
+    "kids_per_household_by_region": {
+      "unit": "children under 18 per household that has children",
+      "note": "Estimate (see ASSUMPTIONS.md A5). Divides visited children into homes visited.",
+      "value": {
+        "North America": 1.9,
+        "Latin America & Caribbean": 2.0,
+        "Europe & Central Asia": 1.7,
+        "Sub-Saharan Africa": 3.0,
+        "East Asia & Pacific": 1.6,
+        "South Asia": 2.3,
+        "Middle East & North Africa": 2.4,
+        "Antarctica": 1.0,
+        "_default": 2.0
+      }
+    }
+  },
+  "globe": {
+    "twilight_deg": {
+      "value": 6,
+      "unit": "deg below horizon",
+      "note": "Width of the soft day/night edge (civil twilight = sun 0-6 deg below horizon)"
+    },
+    "midnight_band_half_width_min": {
+      "value": 60,
+      "unit": "min",
+      "note": "Midnight band glows where local clock time is within this many minutes of 00:00, fading to zero at the edge. Zones are whole hours, so below 60 the band vanishes at :30 past"
+    },
+    "timeline_padding_h": {
+      "value": 2,
+      "unit": "h",
+      "note": "Timeline starts this long before the first window opens and ends this long after the last closes"
+    },
+    "speeds": {
+      "value": [
+        1,
+        10,
+        100,
+        1000,
+        10000
+      ],
+      "unit": "x real time",
+      "note": "Playback speeds offered"
+    },
+    "default_speed": {
+      "value": 1000,
+      "unit": "x real time",
+      "note": "Speed on load (1000x plays the 32 h night in about 2 minutes)"
+    },
+    "city_lights_gain": {
+      "value": 1.4,
+      "unit": "factor",
+      "note": "Brightness of the night-lights texture on the dark side (display only)"
+    },
+    "heat_opacity": {
+      "value": 0.85,
+      "unit": "fraction",
+      "note": "Opacity of the homes heat map layer"
+    },
+    "jet_trail_km": {
+      "value": 600,
+      "unit": "km",
+      "note": "Length of the trail drawn behind each jet (display only; about 5.6 min of flight at Mach 6)"
+    }
+  },
+  "fleet": {
+    "sr72s": {
+      "cruise_mach": {
+        "value": 6.0,
+        "unit": "Mach",
+        "note": "Delivery cruise Mach number; true air speed comes from the ISA at cruise altitude"
+      },
+      "cruise_alt_m": {
+        "value": 24000,
+        "unit": "m",
+        "note": "Delivery cruise altitude, about 80,000 ft"
+      },
+      "length_m": {
+        "value": 33,
+        "unit": "m",
+        "note": "Same scale as the SR-71 (32.7 m)"
+      },
+      "crew": {
+        "value": 2,
+        "unit": "elves",
+        "note": "Pilot and drop-systems officer"
+      },
+      "max_load_factor_g": {
+        "value": 2.0,
+        "unit": "g",
+        "note": "Largest load factor in a delivery turn (60 deg bank). Turn radius = v^2 / (g sqrt(n^2 - 1)). The SR-71 was limited to roughly 2-2.5 g"
+      },
+      "zero_fuel_mass_kg": {
+        "value": 32000,
+        "unit": "kg",
+        "note": "Airframe + crew + systems, no fuel (estimate: SR-71 empty 30.6 t, scaled for Mach 6 structure). Range 28-38 t"
+      },
+      "usable_fuel_kg": {
+        "value": 40000,
+        "unit": "kg",
+        "note": "Usable special fuel (estimate: SR-71 ~36.3 t / 80,000 lb, +10% for the larger hypersonic airframe). Range 34-46 t"
+      },
+      "cruise_lift_to_drag": {
+        "value": 5.0,
+        "unit": "ratio",
+        "note": "Cruise L/D at Mach 6 (estimate: Kuchemann limit 4(M+3)/M = 6.0 is a ceiling; real hypersonic vehicles ~4.5-5.5). Range 4.5-6.0"
+      },
+      "cruise_overall_efficiency": {
+        "value": 0.42,
+        "unit": "fraction",
+        "note": "Thrust power / fuel chemical power at Mach 6 (estimate: dual-mode ramjet ~0.35-0.50; SR-71 at Mach 3.2 ~0.36)"
+      },
+      "accel_efficiency": {
+        "value": 0.25,
+        "unit": "fraction",
+        "note": "Mechanical energy gained / fuel energy during climb and acceleration (estimate; SR-71 ~0.15). Range 0.15-0.35"
+      },
+      "accel_excess_thrust_g": {
+        "value": 0.12,
+        "unit": "g",
+        "note": "Average (thrust - drag)/weight while climbing and accelerating, sets climb time and distance (estimate). Range 0.08-0.20"
+      },
+      "glide_lift_to_drag": {
+        "value": 6.0,
+        "unit": "ratio",
+        "note": "Average L/D in the idle-power descent from cruise (estimate). Range 5-8"
+      },
+      "idle_burn_fraction": {
+        "value": 0.05,
+        "unit": "fraction of cruise burn",
+        "note": "Fuel flow during idle descent"
+      },
+      "subsonic_lift_to_drag": {
+        "value": 8.0,
+        "unit": "ratio",
+        "note": "L/D at Mach 0.8 during tanker join and contact (estimate; slender hypersonic planform). Range 6-10"
+      },
+      "subsonic_efficiency": {
+        "value": 0.25,
+        "unit": "fraction",
+        "note": "Overall propulsion efficiency in turbine mode at Mach 0.8 (estimate). Range 0.20-0.30"
+      },
+      "reserve_fuel_kg": {
+        "value": 4000,
+        "unit": "kg",
+        "note": "Fuel that must remain on arrival at the tanker or on landing (10% of usable)"
+      },
+      "ground_turnaround_min": {
+        "value": 120,
+        "unit": "min",
+        "note": "Refuel, reload the sack, inspect: landing to next take-off once the structure is cool. The heat layer adds the cool-down on top (Stage 4 used 180 min including cool-down)"
+      }
+    },
+    "sr71_reference": {
+      "zero_fuel_mass_kg": {
+        "value": 30600,
+        "unit": "kg",
+        "note": "SR-71A empty weight ~67,500 lb (public)"
+      },
+      "usable_fuel_kg": {
+        "value": 36300,
+        "unit": "kg",
+        "note": "~80,000 lb JP-7 in six tanks (12,219 US gal)"
+      },
+      "cruise_mach": {
+        "value": 3.2,
+        "unit": "Mach",
+        "note": "Typical cruise"
+      },
+      "cruise_alt_m": {
+        "value": 23000,
+        "unit": "m",
+        "note": "~75,000 ft"
+      },
+      "cruise_lift_to_drag": {
+        "value": 6.0,
+        "unit": "ratio",
+        "note": "Estimate for the SR-71 at Mach 3 (published estimates ~6-6.5)"
+      },
+      "cruise_overall_efficiency": {
+        "value": 0.36,
+        "unit": "fraction",
+        "note": "J58 turboramjet at Mach 3.2 (estimate)"
+      },
+      "published_burn_low_kg_h": {
+        "value": 16330,
+        "unit": "kg/h",
+        "note": "36,000 lb/h (published range low end)"
+      },
+      "published_burn_high_kg_h": {
+        "value": 19960,
+        "unit": "kg/h",
+        "note": "44,000 lb/h (published range high end)"
+      }
+    }
+  },
+  "routes": {
+    "cluster_deg": {
+      "value": 0.5,
+      "unit": "deg",
+      "note": "Delivery cluster = one grid square of this size (and one UTC offset). One release point at the homes-weighted centre serves the whole cluster"
+    },
+    "cluster_min_homes": {
+      "value": 1.0,
+      "unit": "homes",
+      "note": "Clusters expecting fewer homes than this are merged into the nearest bigger cluster with the same UTC offset"
+    },
+    "cluster_merge_max_km": {
+      "value": 100,
+      "unit": "km",
+      "note": "Small clusters only merge into a neighbour this close; farther ones stay as their own stop (Stage 5 checks glide reach)"
+    },
+    "window_use_fraction": {
+      "value": 1.0,
+      "unit": "fraction",
+      "note": "Share of each 7 h window a jet may spend on its sector (Stage 4 takes out transit and refuelling)"
+    },
+    "two_opt_neighbors": {
+      "value": 10,
+      "unit": "count",
+      "note": "Candidate neighbours per node in 2-opt (neighbour-list 2-opt)"
+    },
+    "land_area_km2": {
+      "value": 134700000.0,
+      "unit": "km^2",
+      "note": "Earth land area excluding Antarctica (148.9 M km^2 total minus 14.2 M km^2), for the even-spread estimate"
+    },
+    "bhh_constant": {
+      "value": 0.7124,
+      "unit": "dimensionless",
+      "note": "Beardwood-Halton-Hammersley constant: shortest tour through n random points in area A ~ beta x sqrt(n A)"
+    },
+    "sensitivity_cluster_degs": {
+      "value": [
+        0.25,
+        1.0,
+        2.0
+      ],
+      "unit": "deg",
+      "note": "Extra cluster sizes run for the sensitivity table"
+    }
+  },
+  "fuel": {
+    "special_fuel_lhv_mj_kg": {
+      "value": 43.5,
+      "unit": "MJ/kg",
+      "note": "Lower heating value of the JP-7-like special fuel (JP-7 ~43.5)"
+    },
+    "special_fuel_density_kg_l": {
+      "value": 0.8,
+      "unit": "kg/L",
+      "note": "JP-7 density ~0.79-0.80"
+    },
+    "jet_fuel_density_kg_l": {
+      "value": 0.8,
+      "unit": "kg/L",
+      "note": "Jet A / JP-8 density ~0.80"
+    }
+  },
+  "refuel": {
+    "mach": {
+      "value": 0.8,
+      "unit": "Mach",
+      "note": "Refuelling speed"
+    },
+    "alt_m": {
+      "value": 7600,
+      "unit": "m",
+      "note": "Refuelling altitude, ~25,000 ft"
+    },
+    "join_min": {
+      "value": 5,
+      "unit": "min",
+      "note": "Rendezvous and join-up behind the tanker"
+    },
+    "hookup_min": {
+      "value": 10,
+      "unit": "min",
+      "note": "Minimum boom contact time (brief); longer if the transfer needs it at the boom rate"
+    },
+    "boom_rate_kg_min": {
+      "value": 3600,
+      "unit": "kg/min",
+      "note": "Boom offload rate: KC-46 boom rated 1,200 US gal/min x 3.785 L x 0.80 kg/L = 3,633 kg/min"
+    },
+    "boom_gap_min": {
+      "value": 5,
+      "unit": "min",
+      "note": "Clear-off and next receiver join between contacts on the same boom"
+    }
+  },
+  "tankers": {
+    "kc25": {
+      "transferable_fuel_kg": {
+        "value": 110000,
+        "unit": "kg",
+        "note": "Special fuel available to offload per sortie (brief; KC-46 ~96 t total fuel for comparison)"
+      },
+      "cruise_mach": {
+        "value": 0.8,
+        "unit": "Mach",
+        "note": "Transit speed"
+      },
+      "cruise_alt_m": {
+        "value": 10700,
+        "unit": "m",
+        "note": "Transit altitude, ~35,000 ft"
+      },
+      "endurance_h": {
+        "value": 12,
+        "unit": "h",
+        "note": "Maximum sortie length with its own (regular) fuel (estimate; large tanker ~10-14 h)"
+      },
+      "own_burn_kg_h": {
+        "value": 6000,
+        "unit": "kg/h",
+        "note": "Regular jet fuel burned per hour (estimate; KC-46 class ~5.5-7 t/h)"
+      },
+      "station_lead_min": {
+        "value": 30,
+        "unit": "min",
+        "note": "Arrive on the track this long before the first contact"
+      },
+      "idle_gap_max_h": {
+        "value": 3,
+        "unit": "h",
+        "note": "A tanker with no contact for this long goes home"
+      },
+      "ground_turnaround_min": {
+        "value": 150,
+        "unit": "min",
+        "note": "Landing to next take-off (estimate)"
+      },
+      "span_m": {
+        "value": 60,
+        "unit": "m",
+        "note": "Wingspan (brief)"
+      },
+      "track_radius_km": {
+        "value": 900,
+        "unit": "km",
+        "note": "Refuel requests within this distance share one racetrack. Must stay under the jet's descent glide (~1,056 km): the glide carries the jet to the tanker at no extra cost"
+      },
+      "racetrack_length_km": {
+        "value": 110,
+        "unit": "km",
+        "note": "Straight-leg length of the holding pattern (display and airspace)"
+      }
+    }
+  },
+  "bases": {
+    "forward_count": {
+      "value": 30,
+      "unit": "bases",
+      "note": "Hidden forward bases chosen by the optimiser (plus North Pole HQ)"
+    },
+    "hq_lat": {
+      "value": 90.0,
+      "unit": "deg",
+      "note": "North Pole HQ latitude"
+    },
+    "hq_lon": {
+      "value": 0.0,
+      "unit": "deg",
+      "note": "North Pole HQ longitude"
+    },
+    "candidate_deg": {
+      "value": 1.0,
+      "unit": "deg",
+      "note": "Base candidate grid: every land cell of this size (Natural Earth land, all-touched so islands count)"
+    },
+    "swap_passes": {
+      "value": 2,
+      "unit": "passes",
+      "note": "Local-search swap passes after the greedy placement"
+    }
+  },
+  "layers": {
+    "order": {
+      "value": [
+        "present_release",
+        "sonic_boom",
+        "heat",
+        "crew",
+        "refuel",
+        "weather",
+        "airspace",
+        "spares",
+        "reindeer"
+      ],
+      "unit": "list",
+      "note": "Order in which layers are added for the fleet breakdown (brief layers 2-10; layer 1 is the Stage 3 route)"
+    },
+    "present_release": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 2: guided gliders released from altitude; the jet flies wide lanes instead of over every cluster"
+      },
+      "lane_cluster_deg": {
+        "value": 1.0,
+        "unit": "deg",
+        "note": "Release-lane cluster size when the layer is on (multiple of data.grid_deg). 1.0 deg keeps 99% of homes within 126 km of the path (2.0 deg: 234 km, beyond the glider's reach). Homes still beyond reach force a sidestep, added to the route"
+      },
+      "glider_mass_kg": {
+        "value": 2.0,
+        "unit": "kg",
+        "note": "Shoebox glider plus present (estimate; magic sack keeps the present itself weightless... not quite: 2 kg all-up)"
+      },
+      "hypersonic_lift_to_drag": {
+        "value": 2.5,
+        "unit": "ratio",
+        "note": "Glide L/D above transition (estimate: hypersonic glide vehicles ~2-3.5)"
+      },
+      "subsonic_lift_to_drag": {
+        "value": 5.0,
+        "unit": "ratio",
+        "note": "Glide L/D after transition (estimate: small folding-wing glider ~4-7)"
+      },
+      "transition_mach": {
+        "value": 1.2,
+        "unit": "Mach",
+        "note": "Where the glider switches from hypersonic to subsonic glide"
+      },
+      "transition_alt_m": {
+        "value": 15000,
+        "unit": "m",
+        "note": "Altitude at transition"
+      },
+      "terminal_speed_ms": {
+        "value": 60,
+        "unit": "m/s",
+        "note": "Average true speed in the final subsonic glide (estimate, 40-90)"
+      },
+      "crossrange_fraction": {
+        "value": 0.35,
+        "unit": "fraction",
+        "note": "Cross-range / down-range of the glide footprint (estimate: banked gliders with L/D 2.5 reach ~0.3-0.4)"
+      },
+      "release_rate_max_per_s": {
+        "value": 1000,
+        "unit": "presents/s",
+        "note": "Most presents the belly doors can fire per second (magic M4: the sack refills; doors are real)"
+      }
+    },
+    "sonic_boom": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 3: sonic boom on the ground"
+      },
+      "mode": {
+        "value": "slow",
+        "unit": "choice",
+        "note": "'magic' = boom suppression (no cost), 'slow' = fly below Mach cutoff over populated areas"
+      },
+      "reflection_factor": {
+        "value": 2.0,
+        "unit": "ratio",
+        "note": "Carlson K_R, ground reflection (NASA TP-1122: 1.9-2.0)"
+      },
+      "amplification_factor": {
+        "value": 1.0,
+        "unit": "ratio",
+        "note": "Carlson K_p, steady level flight"
+      },
+      "shape_factor": {
+        "value": null,
+        "unit": "ratio",
+        "note": "Carlson K_S. null = calibrate so the SR-71 at Mach 3, 80,000 ft gives its measured 0.9 psf (NASA Dryden FS-016)"
+      },
+      "limit_pa": {
+        "value": 15.0,
+        "unit": "Pa",
+        "note": "Allowed boom over populated areas (0.3 psf; estimate: NASA's X-59 'thump' targets 75 PLdB, roughly 0.2-0.4 psf of shaped boom)"
+      },
+      "populated_density_per_km2": {
+        "value": 5.0,
+        "unit": "people/km2",
+        "note": "Route stretches whose clusters are at least this dense count as populated"
+      },
+      "quiet_mach": {
+        "value": 1.1,
+        "unit": "Mach",
+        "note": "Boom-free speed: below the Mach cutoff, the shock refracts upward before reaching the ground"
+      },
+      "quiet_alt_m": {
+        "value": 18000,
+        "unit": "m",
+        "note": "Altitude for boom-free cruise"
+      },
+      "quiet_lift_to_drag": {
+        "value": 7.0,
+        "unit": "ratio",
+        "note": "L/D at Mach 1.1 (estimate: SR-71-class at low supersonic ~6-8)"
+      },
+      "quiet_efficiency": {
+        "value": 0.3,
+        "unit": "fraction",
+        "note": "Overall propulsive efficiency at Mach 1.1 (estimate: turbine mode, 0.25-0.35)"
+      }
+    },
+    "heat": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 4: aerodynamic heating and cool-down before turnaround"
+      },
+      "recovery_factor": {
+        "value": 0.89,
+        "unit": "ratio",
+        "note": "Turbulent recovery factor r = Pr^(1/3)"
+      },
+      "skin_emissivity": {
+        "value": 0.85,
+        "unit": "ratio",
+        "note": "Black high-temperature coating (SR-71 'iron ball' paint ~0.9)"
+      },
+      "reference_length_m": {
+        "value": 10.0,
+        "unit": "m",
+        "note": "Distance from the nose for the flat-plate heating estimate"
+      },
+      "soak_fraction": {
+        "value": 0.55,
+        "unit": "fraction",
+        "note": "Inner structure temperature rise / skin rise at the end of cruise (estimate 0.4-0.7)"
+      },
+      "air_cooling_tau_min": {
+        "value": 25,
+        "unit": "min",
+        "note": "Structure cooling time constant in the descent glide (estimate 15-40; the first half of the glide is in thin air)"
+      },
+      "ground_cooling_tau_min": {
+        "value": 30,
+        "unit": "min",
+        "note": "Structure cooling time constant on the ground with cooling carts (estimate 20-45)"
+      },
+      "safe_temp_k": {
+        "value": 330,
+        "unit": "K",
+        "note": "Structure temperature at which ground crew may refuel and reload (57 C)"
+      },
+      "ground_ambient_k": {
+        "value": 263,
+        "unit": "K",
+        "note": "Ground air temperature at the bases (-10 C)"
+      }
+    },
+    "crew": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 5: elf duty limits, crew swaps at bases"
+      },
+      "duty_limit_h": {
+        "value": 12,
+        "unit": "h",
+        "note": "Longest duty period (brief default)"
+      },
+      "preflight_min": {
+        "value": 60,
+        "unit": "min",
+        "note": "Briefing and preflight, counts as duty"
+      },
+      "postflight_min": {
+        "value": 30,
+        "unit": "min",
+        "note": "Debrief after landing, counts as duty"
+      },
+      "min_rest_h": {
+        "value": 10,
+        "unit": "h",
+        "note": "Minimum rest before a crew starts a second duty (FAA Part 117 requires 10 h; USAF crew rest is 12 h). Real; range 10-12 h."
+      },
+      "return_allowance_min": {
+        "value": 60,
+        "unit": "min",
+        "note": "Planned time from sector end to landing when cutting sectors for duty"
+      },
+      "jet_crew": {
+        "value": 2,
+        "unit": "elves",
+        "note": "SR-72S crew (brief)"
+      },
+      "tanker_crew": {
+        "value": 3,
+        "unit": "elves",
+        "note": "KC-25 crew (visual-pass brief)"
+      }
+    },
+    "refuel": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 6: finite fuel, refuelling cycles and the tanker fleet (Stage 4). Off = unlimited fuel"
+      }
+    },
+    "weather": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 7: winds from the GFS forecast for the night; storms and turbulence on tanker tracks"
+      },
+      "cruise_level_hpa": {
+        "value": 30,
+        "unit": "hPa",
+        "note": "Pressure level for winds at delivery cruise (30 hPa ~ 24 km)"
+      },
+      "refuel_level_hpa": {
+        "value": 400,
+        "unit": "hPa",
+        "note": "Pressure level for winds at tanker tracks (400 hPa ~ 7.2 km; tracks fly at 7.6 km)"
+      },
+      "shear_upper_hpa": {
+        "value": 300,
+        "unit": "hPa",
+        "note": "Upper level for the turbulence shear check"
+      },
+      "shear_limit_ms_per_km": {
+        "value": 8.0,
+        "unit": "m/s per km",
+        "note": "Vertical wind shear above which clear-air turbulence is likely (estimate; operational CAT guidance flags ~6-10 m/s per km)"
+      },
+      "cape_limit_j_kg": {
+        "value": 1000,
+        "unit": "J/kg",
+        "note": "Convective energy above which thunderstorms are likely"
+      },
+      "grid_deg": {
+        "value": 5.0,
+        "unit": "deg",
+        "note": "Forecast sample grid"
+      }
+    },
+    "airspace": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 8: altitude stacking, separation, tanker tracks clear of airline routes"
+      },
+      "east_alt_m": {
+        "value": 24000,
+        "unit": "m",
+        "note": "Cruise level heading east (0-179 deg)"
+      },
+      "west_alt_m": {
+        "value": 25000,
+        "unit": "m",
+        "note": "Cruise level heading west (180-359 deg)"
+      },
+      "extra_levels": {
+        "value": 4,
+        "unit": "levels",
+        "note": "Extra levels 500 m apart above each direction's base level, used to solve conflicts"
+      },
+      "level_step_m": {
+        "value": 500,
+        "unit": "m",
+        "note": "Gap between cruise levels"
+      },
+      "min_horizontal_km": {
+        "value": 20,
+        "unit": "km",
+        "note": "Minimum horizontal gap between two jets on the same level (estimate; ~11 s at Mach 6)"
+      },
+      "check_step_s": {
+        "value": 30,
+        "unit": "s",
+        "note": "Time step of the separation check"
+      },
+      "corridor_half_width_km": {
+        "value": 150,
+        "unit": "km",
+        "note": "Tanker tracks stay at least this far from an airline corridor centreline"
+      },
+      "corridors_file": {
+        "value": "data/airspace/oceanic_corridors.json",
+        "unit": "path",
+        "note": "Simplified map of the major oceanic airline routes"
+      }
+    },
+    "spares": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 9: spare aircraft and in-flight failures"
+      },
+      "spare_share": {
+        "value": 0.3,
+        "unit": "fraction",
+        "note": "Spares held on top of the scheduled fleet (brief default 30%)"
+      },
+      "failure_per_flight_hour": {
+        "value": 0.004,
+        "unit": "per hour",
+        "note": "Chance per flight hour that a jet has a mechanical failure and aborts (estimate: early SR-71 mission abort rates were several percent per sortie; 0.001-0.01)"
+      },
+      "seed": {
+        "value": 20261224,
+        "unit": "seed",
+        "note": "Random seed: the same scenario always gives the same night"
+      },
+      "spare_launch_min": {
+        "value": 30,
+        "unit": "min",
+        "note": "Alert spare: crew in the cockpit, launch this long after the call"
+      },
+      "reserve_margin_min": {
+        "value": 5,
+        "unit": "min",
+        "note": "Each sector's deliveries end early enough for a spare to reach any point on it and still finish in the local window: reserve = spare launch + take-off + transit from the nearest base + this margin. Estimate."
+      },
+      "pass1_transit_min": {
+        "value": 20,
+        "unit": "min",
+        "note": "Spare transit assumed in the first planning pass, before bases are placed (about 2,100 km at Mach 6). Only affects base placement."
+      }
+    },
+    "reindeer": {
+      "enabled": {
+        "value": true,
+        "unit": "bool",
+        "note": "Layer 10: the original sleigh flies a ceremonial route; tracked, no deliveries"
+      },
+      "lat_amplitude_deg": {
+        "value": 35,
+        "unit": "deg",
+        "note": "How far north and south the ceremonial route wanders while it follows local midnight west (magic M1: the sleigh keeps pace with midnight, about 1,670 km/h at the equator)"
+      },
+      "seed": {
+        "value": 1823,
+        "unit": "seed",
+        "note": "'Twas the Night Before Christmas, first published 1823"
+      }
+    }
+  },
+  "support": {
+    "e25": {
+      "span_m": {
+        "value": 45,
+        "unit": "m",
+        "note": "Brief. Real: E-3 Sentry 44.4 m (USAF fact sheet)."
+      },
+      "cruise_mach": {
+        "value": 0.75,
+        "unit": "",
+        "note": "Brief. Real: E-3 about Mach 0.6-0.7 on station."
+      },
+      "cruise_kmh": {
+        "value": 800,
+        "unit": "km/h",
+        "note": "Mach 0.75 at 10-11 km, about 800 km/h TAS."
+      },
+      "on_station_h": {
+        "value": 12,
+        "unit": "h",
+        "note": "Brief: about 12 h on station, with one KC-25 top-up. Real: E-3 more than 8 h unrefuelled."
+      },
+      "unrefuelled_h": {
+        "value": 9,
+        "unit": "h",
+        "note": "Endurance without a tanker (estimate from the E-3's 8+ h)."
+      },
+      "radar_radius_km": {
+        "value": 550,
+        "unit": "km",
+        "note": "Region radius each E-25 watches. Real: E-3 radar more than 400 km for low-flying targets, more for high-flying ones (USAF fact sheet); E-7 about 600 km. Estimate; range 400-650 km."
+      },
+      "region_radius_km": {
+        "value": 2000,
+        "unit": "km",
+        "note": "Command region an E-25 runs. It sees nearby traffic on its own radar and the rest through the Tinsel datalink (like an oceanic control sector). Estimate; range 1,000-3,000 km."
+      },
+      "aircraft_per_controller": {
+        "value": 6,
+        "unit": "aircraft",
+        "note": "Aircraft one mission elf can direct at once (estimate; AWACS weapons directors run a few flights each). Range 4-10."
+      },
+      "handover_min": {
+        "value": 30,
+        "unit": "min",
+        "note": "Overlap between the outgoing and incoming E-25 on station (estimate)."
+      },
+      "turnaround_min": {
+        "value": 180,
+        "unit": "min",
+        "note": "Ground time between sorties (estimate)."
+      },
+      "mission_crew": {
+        "value": 8,
+        "unit": "elves",
+        "note": "Brief: about 8 mission elves on rotating shifts."
+      },
+      "flight_crew": {
+        "value": 3,
+        "unit": "elves",
+        "note": "Pilots and flight engineer (estimate)."
+      },
+      "augmented_duty_h": {
+        "value": 16,
+        "unit": "h",
+        "note": "Duty limit with an augmented crew and on-board rest (USAF augmented crews: 16-24 h). Real; range 16-24 h."
+      },
+      "transfer_kg": {
+        "value": 30000,
+        "unit": "kg",
+        "note": "Fuel one KC-25 contact passes to an E-25 (estimate)."
+      },
+      "own_burn_kg_h": {
+        "value": 6500,
+        "unit": "kg/h",
+        "note": "Jet fuel burn on station (estimate; E-3 about 6-7 t/h)."
+      },
+      "step_min": {
+        "value": 30,
+        "unit": "min",
+        "note": "Time step at which E-25 stations are re-planned (an E-25 moves 400 km in a step)."
+      }
+    },
+    "rq24": {
+      "span_m": {
+        "value": 40,
+        "unit": "m",
+        "note": "Brief. Real: RQ-4B Global Hawk 39.8 m (USAF fact sheet)."
+      },
+      "cruise_kmh": {
+        "value": 575,
+        "unit": "km/h",
+        "note": "Real: RQ-4 310 kt = 574 km/h (USAF fact sheet)."
+      },
+      "alt_m": {
+        "value": 18000,
+        "unit": "m",
+        "note": "Brief: about 18,000 m (60,000 ft). Real: RQ-4 ceiling 60,000 ft."
+      },
+      "endurance_h": {
+        "value": 30,
+        "unit": "h",
+        "note": "Brief: about 30 h. Real: RQ-4B more than 34 h (record 34.3 h)."
+      },
+      "lead_early_min": {
+        "value": 120,
+        "unit": "min",
+        "note": "Scouting window opens this long before first use (brief: an hour or two ahead)."
+      },
+      "lead_late_min": {
+        "value": 60,
+        "unit": "min",
+        "note": "Scouting must be done this long before first use."
+      },
+      "dwell_track_min": {
+        "value": 20,
+        "unit": "min",
+        "note": "Time profiling winds and turbulence over a tanker track (estimate)."
+      },
+      "dwell_region_min": {
+        "value": 15,
+        "unit": "min",
+        "note": "Time sampling winds and icing over one route cell (estimate)."
+      },
+      "operators_per_drone": {
+        "value": 2,
+        "unit": "elves",
+        "note": "Remote pilot and sensor operator per drone per shift (estimate)."
+      },
+      "scout_cell_deg": {
+        "value": 10,
+        "unit": "deg",
+        "note": "One scouting job per 10-degree cell of the route (two by two cells of the 5-degree GFS grid), sampled before the first jet arrives (estimate)."
+      }
+    },
+    "tinsel": {
+      "span_m": {
+        "value": 25,
+        "unit": "m",
+        "note": "Brief. Real: Airbus Zephyr S about 25 m; flights of 64 and 67 days at about 23 km."
+      },
+      "alt_m": {
+        "value": 20000,
+        "unit": "m",
+        "note": "Brief."
+      },
+      "link_radius_km": {
+        "value": 400,
+        "unit": "km",
+        "note": "Ground distance at which a relay still links to an aircraft or base. Line of sight from 20 km reaches 505 km to the ground and 816 km to a tanker at 7.6 km; 400 km leaves link margin. Estimate; range 300-600 km."
+      },
+      "coverage": {
+        "value": 2,
+        "unit": "",
+        "note": "Each point is covered by at least this many relays (brief: backup overlap)."
+      },
+      "spare_share": {
+        "value": 0.15,
+        "unit": "",
+        "note": "Replacements held for drones lost during the weeks aloft (estimate)."
+      }
+    },
+    "hh28": {
+      "cruise_kmh": {
+        "value": 500,
+        "unit": "km/h",
+        "note": "Brief. Real: V-22 cruise 446-493 km/h (241-266 kt)."
+      },
+      "response_h": {
+        "value": 3,
+        "unit": "h",
+        "note": "Brief: every route point within 3 h."
+      },
+      "launch_min": {
+        "value": 15,
+        "unit": "min",
+        "note": "From alert to wheels up (estimate)."
+      },
+      "per_site": {
+        "value": 2,
+        "unit": "",
+        "note": "HH-28s at each rescue site: one on alert, one backup (estimate)."
+      },
+      "orbit_endurance_h": {
+        "value": 5,
+        "unit": "h",
+        "note": "Airborne alert sortie without refuelling. Real: V-22 5 h or more with auxiliary tanks."
+      },
+      "orbit_turnaround_min": {
+        "value": 90,
+        "unit": "min",
+        "note": "Ground time between orbit sorties (estimate)."
+      },
+      "crew": {
+        "value": 4,
+        "unit": "elves",
+        "note": "Two pilots, a hoist operator and a medic (estimate; V-22 SAR crews 4-6)."
+      }
+    },
+    "c26": {
+      "payload_kg": {
+        "value": 80000,
+        "unit": "kg",
+        "note": "Brief. Real: C-17 77.5 t (USAF fact sheet)."
+      },
+      "cruise_kmh": {
+        "value": 800,
+        "unit": "km/h",
+        "note": "Mach 0.7 at about 10 km. Real: C-17 Mach 0.74."
+      },
+      "runway_m": {
+        "value": 1200,
+        "unit": "m",
+        "note": "Brief. Real: C-17 about 1,064 m (3,500 ft)."
+      },
+      "turnaround_min": {
+        "value": 180,
+        "unit": "min",
+        "note": "Load, unload and refuel (estimate)."
+      },
+      "days": {
+        "value": 42,
+        "unit": "days",
+        "note": "Pre-season length (brief: about 6 weeks)."
+      },
+      "hours_per_day": {
+        "value": 16,
+        "unit": "h",
+        "note": "Flying hours per aircraft per day in the surge (estimate; C-17 surge about 15-16 h)."
+      },
+      "reserve_share": {
+        "value": 0.2,
+        "unit": "",
+        "note": "Fuel reserve kept at every base (brief default 20%)."
+      },
+      "kit_per_jet_kg": {
+        "value": 25000,
+        "unit": "kg",
+        "note": "Spares, ground equipment and heat-shield panels per SR-72S based at a forward base (estimate)."
+      },
+      "kit_per_tanker_kg": {
+        "value": 10000,
+        "unit": "kg",
+        "note": "Per KC-25 (estimate)."
+      },
+      "night_standby": {
+        "value": 4,
+        "unit": "",
+        "note": "C-26s on standby during the night for emergency resupply (estimate)."
+      },
+      "own_burn_kg_h": {
+        "value": 8000,
+        "unit": "kg/h",
+        "note": "Jet fuel burn (estimate; C-17 about 8-9 t/h)."
+      },
+      "kg_per_elf": {
+        "value": 150,
+        "unit": "kg",
+        "note": "Mass per deployed elf with kit, carried on the resupply flights (estimate)."
+      }
+    },
+    "c27": {
+      "seats": {
+        "value": 12,
+        "unit": "seats",
+        "note": "Brief: about 12 seats."
+      },
+      "cruise_kmh": {
+        "value": 850,
+        "unit": "km/h",
+        "note": "Business-jet speed, Mach 0.8 (estimate)."
+      },
+      "board_min": {
+        "value": 40,
+        "unit": "min",
+        "note": "Boarding, taxi, climb and descent allowance added to every shuttle (estimate)."
+      },
+      "turnaround_min": {
+        "value": 45,
+        "unit": "min",
+        "note": "Ground time between shuttles (estimate)."
+      },
+      "group_window_min": {
+        "value": 90,
+        "unit": "min",
+        "note": "Crews going the same way within this window share one shuttle (estimate)."
+      },
+      "crew": {
+        "value": 2,
+        "unit": "elves",
+        "note": "Two pilots."
+      },
+      "range_km": {
+        "value": 6000,
+        "unit": "km",
+        "note": "Range before a fuel stop (business jets in this class: 5,000-7,000 km)."
+      },
+      "fuel_stop_min": {
+        "value": 60,
+        "unit": "min",
+        "note": "Time for each fuel stop on a long shuttle (estimate)."
+      },
+      "night_standby": {
+        "value": 4,
+        "unit": "",
+        "note": "C-27s on standby during the night to move a crew wherever a jet suddenly needs one (estimate)."
+      }
+    }
+  },
+  "logistics": {
+    "supply": {
+      "production_sites": {
+        "value": 4,
+        "unit": "",
+        "note": "Hidden fuel production sites, placed on the coast by the optimiser to serve the bases (brief: a set number). Estimate."
+      },
+      "ship_speed_kmh": {
+        "value": 26,
+        "unit": "km/h",
+        "note": "Supply ship speed, 14 kn (product tankers cruise at 13-15 kn). Real."
+      },
+      "ship_capacity_t": {
+        "value": 40000,
+        "unit": "t",
+        "note": "Cargo per ship (MR product tanker about 45,000 DWT). Real class figure."
+      },
+      "ship_port_days": {
+        "value": 2,
+        "unit": "days",
+        "note": "Loading or unloading time per port call (estimate)."
+      },
+      "sea_detour": {
+        "value": 1.35,
+        "unit": "",
+        "note": "Sea route length / great-circle distance, for coasts in the way (estimate; range 1.1-1.6)."
+      },
+      "fuel_window_days": {
+        "value": 30,
+        "unit": "days",
+        "note": "Days available to ship fuel in the pre-season (estimate)."
+      },
+      "inland_by_air_km": {
+        "value": 50,
+        "unit": "km",
+        "note": "A base farther than this from its port gets its fuel by C-26 from the port (estimate)."
+      },
+      "storage_special_max_t": {
+        "value": 4000,
+        "unit": "t",
+        "note": "Most special fuel a forward base can store (a large air base tank farm holds 5-40 kt of fuel). Estimate."
+      },
+      "storage_jet_max_t": {
+        "value": 3000,
+        "unit": "t",
+        "note": "Most jet fuel a forward base can store (estimate)."
+      },
+      "storage_hq_max_t": {
+        "value": 60000,
+        "unit": "t",
+        "note": "North Pole HQ storage, each fuel type (estimate)."
+      },
+      "reserve_share": {
+        "value": 0.2,
+        "unit": "",
+        "note": "Fuel kept in reserve at every base (brief default 20%)."
+      }
+    },
+    "bases": {
+      "parking_fob": {
+        "value": 160,
+        "unit": "aircraft",
+        "note": "Parking spots at a forward base (large air bases hold 100-200 aircraft). Estimate."
+      },
+      "parking_hq": {
+        "value": 800,
+        "unit": "aircraft",
+        "note": "Parking at North Pole HQ (estimate)."
+      },
+      "service_bays_fob": {
+        "value": 40,
+        "unit": "bays",
+        "note": "Refuelling and servicing bays at a forward base (estimate; the busiest base needs about 38 at its peak)."
+      },
+      "cooldown_bays_fob": {
+        "value": 24,
+        "unit": "bays",
+        "note": "Cool-down bays at a forward base, SR-72S only (estimate; the busiest base needs about 20)."
+      },
+      "bays_hq": {
+        "value": 80,
+        "unit": "bays",
+        "note": "Each bay type at HQ (estimate)."
+      },
+      "cold_lat_deg": {
+        "value": 45,
+        "unit": "deg",
+        "note": "Bases north of this (or south of -60) are cold-weather in December: de-icing, snow clearing, heating (estimate)."
+      },
+      "deice_min": {
+        "value": 15,
+        "unit": "min",
+        "note": "De-icing time per departure at a cold base (estimate; airliners 5-20 min)."
+      },
+      "deice_l": {
+        "value": {
+          "sr72s": 1500,
+          "kc25": 3000,
+          "e25": 2500,
+          "c26": 2500,
+          "hh28": 400,
+          "c27": 300,
+          "rq24": 200
+        },
+        "unit": "L",
+        "note": "De-icing fluid per departure (estimate; a 747 uses 1,500-4,000 L)."
+      },
+      "runway_m": {
+        "value": {
+          "sr72s": 3000,
+          "kc25": 2400,
+          "e25": 2200,
+          "c26": 1200,
+          "hh28": 0,
+          "c27": 1000,
+          "rq24": 1500
+        },
+        "unit": "m",
+        "note": "Runway each type needs. SR-71 operated from about 3,000 m (10,000 ft) runways; HH-28 is a tiltrotor. Estimates from class."
+      },
+      "fob_runway_m": {
+        "value": 3200,
+        "unit": "m",
+        "note": "Runway built at every hidden forward base (estimate)."
+      }
+    },
+    "maintenance": {
+      "mmh_per_fh": {
+        "value": {
+          "sr72s": 150,
+          "kc25": 15,
+          "e25": 25,
+          "c26": 15,
+          "hh28": 20,
+          "c27": 4,
+          "rq24": 10
+        },
+        "unit": "h/h",
+        "note": "Maintenance man-hours per flight hour. SR-71: 'hundreds' (Air Force Magazine, 1998); a newer design is taken at 150 (range 50-300). B-2 about 25, F-16 about 19 (StrategyPage). Others estimates by class."
+      },
+      "service_team": {
+        "value": {
+          "sr72s": 10,
+          "kc25": 6
+        },
+        "unit": "elves",
+        "note": "Ground team per turnaround (estimate)."
+      },
+      "shift_h": {
+        "value": 12,
+        "unit": "h",
+        "note": "Ground crew shift length (estimate)."
+      },
+      "productive_share": {
+        "value": 0.75,
+        "unit": "",
+        "note": "Share of a shift spent on aircraft work (estimate)."
+      },
+      "shifts_per_elf": {
+        "value": 2,
+        "unit": "",
+        "note": "Shifts one ground elf works during the night's operation, about 33 h (estimate)."
+      }
+    },
+    "parts": {
+      "value": [
+        {
+          "part": "SR-72S engine (combined-cycle)",
+          "type": "sr72s",
+          "per": "fh",
+          "rate": 0.002,
+          "note": "removals per flight hour (estimate: new hypersonic engine, 2 per 1,000 h)"
+        },
+        {
+          "part": "Heat-shield panel",
+          "type": "sr72s",
+          "per": "fh",
+          "rate": 0.25,
+          "note": "panels replaced per Mach 6 flight hour (estimate)"
+        },
+        {
+          "part": "SR-72S tyre",
+          "type": "sr72s",
+          "per": "landing",
+          "rate": 0.12,
+          "note": "per landing (estimate, hot high-speed landings)"
+        },
+        {
+          "part": "SR-72S avionics unit",
+          "type": "sr72s",
+          "per": "fh",
+          "rate": 0.03,
+          "note": "line-replaceable units per flight hour (estimate)"
+        },
+        {
+          "part": "KC-25 engine",
+          "type": "kc25",
+          "per": "fh",
+          "rate": 0.0004,
+          "note": "removals per flight hour (estimate, airliner-class)"
+        },
+        {
+          "part": "Refuelling boom",
+          "type": "kc25",
+          "per": "contact",
+          "rate": 0.004,
+          "note": "boom faults per contact (estimate)"
+        },
+        {
+          "part": "KC-25 tyre",
+          "type": "kc25",
+          "per": "landing",
+          "rate": 0.05,
+          "note": "per landing (estimate)"
+        },
+        {
+          "part": "E-25 radar panel",
+          "type": "e25",
+          "per": "fh",
+          "rate": 0.004,
+          "note": "per flight hour (estimate)"
+        },
+        {
+          "part": "HH-28 rotor gearbox",
+          "type": "hh28",
+          "per": "fh",
+          "rate": 0.003,
+          "note": "per flight hour (estimate)"
+        }
+      ],
+      "unit": "",
+      "note": "Spare parts by type: expected demand from the night's exposure; stocked to the 99.9% Poisson level."
+    },
+    "people": {
+      "c26_crew": {
+        "value": 4,
+        "unit": "elves",
+        "note": "C-26 crew (two pilots, two loadmasters). Estimate."
+      },
+      "planners_per_sector": {
+        "value": 0.04,
+        "unit": "elves",
+        "note": "Mission planners per sector (estimate)."
+      },
+      "forecasters": {
+        "value": 30,
+        "unit": "elves",
+        "note": "Weather forecasters at HQ and regional cells (estimate)."
+      },
+      "controllers_per_base_shift": {
+        "value": 5,
+        "unit": "elves",
+        "note": "Tower and ground controllers per base per shift (estimate)."
+      },
+      "comms_per_relays": {
+        "value": 0.03,
+        "unit": "elves",
+        "note": "Network staff per Tinsel relay per shift (estimate)."
+      },
+      "medics_per_elves": {
+        "value": 0.02,
+        "unit": "elves",
+        "note": "Medical staff per elf on a base (1 per 50; estimate)."
+      },
+      "cooks_per_elves": {
+        "value": 0.02,
+        "unit": "elves",
+        "note": "Cooks per elf (estimate)."
+      },
+      "meals_per_shift": {
+        "value": 2,
+        "unit": "meals",
+        "note": "Meals per elf per shift (brief)."
+      },
+      "cookies_per_shift": {
+        "value": 6,
+        "unit": "cookies",
+        "note": "Cookies per elf per shift (brief: optional but encouraged)."
+      },
+      "kw_per_elf_cold": {
+        "value": 4,
+        "unit": "kW",
+        "note": "Power and heating per elf at a cold base (estimate)."
+      },
+      "kw_per_elf_warm": {
+        "value": 1.5,
+        "unit": "kW",
+        "note": "Per elf at a warm base (estimate)."
+      },
+      "kw_per_aircraft_cold": {
+        "value": 30,
+        "unit": "kW",
+        "note": "Hangar heating and ground power per parked aircraft at a cold base (estimate)."
+      },
+      "kw_per_aircraft_warm": {
+        "value": 10,
+        "unit": "kW",
+        "note": "Per parked aircraft at a warm base (estimate)."
+      },
+      "reindeer": {
+        "value": 9,
+        "unit": "",
+        "note": "The sleigh team (eight plus Rudolph)."
+      },
+      "reindeer_feed_kg_day": {
+        "value": 5,
+        "unit": "kg/day",
+        "note": "Lichen and feed per reindeer per day (real: reindeer eat 4-8 kg a day)."
+      },
+      "base_staff_days": {
+        "value": 42,
+        "unit": "days",
+        "note": "Base staff present before the night (pre-season)."
+      }
+    },
+    "training": {
+      "rehearsal_nights": {
+        "value": 2,
+        "unit": "",
+        "note": "Full-dress rehearsals in the weeks before (estimate)."
+      },
+      "rehearsal_scale": {
+        "value": 0.25,
+        "unit": "",
+        "note": "Share of the night's flying flown in each rehearsal (estimate)."
+      },
+      "qual_sorties_per_crew": {
+        "value": 2,
+        "unit": "",
+        "note": "Qualification sorties per SR-72S and KC-25 crew (estimate)."
+      },
+      "qual_sortie_h": {
+        "value": 2,
+        "unit": "h",
+        "note": "Length of a qualification sortie (estimate)."
+      }
+    },
+    "recovery": {
+      "days": {
+        "value": 7,
+        "unit": "days",
+        "note": "Recovery week (brief)."
+      },
+      "inspection_mmh": {
+        "value": {
+          "sr72s": 400,
+          "kc25": 60,
+          "e25": 80
+        },
+        "unit": "h",
+        "note": "Post-night inspection per aircraft (estimate)."
+      }
+    },
+    "cookies": {
+      "per_t_fuel": {
+        "value": 400,
+        "unit": "cookies",
+        "note": "Fun: cookies per tonne of fuel (estimate of joy)."
+      },
+      "per_flight_h": {
+        "value": 250,
+        "unit": "cookies",
+        "note": "Fun: cookies per flight hour."
+      },
+      "per_crew_h": {
+        "value": 10,
+        "unit": "cookies",
+        "note": "Fun: cookies per elf duty hour."
+      },
+      "per_part": {
+        "value": 2000,
+        "unit": "cookies",
+        "note": "Fun: cookies per spare part used."
+      }
+    }
+  },
+  "events": {
+    "runs": {
+      "value": 500,
+      "unit": "",
+      "note": "Monte Carlo runs (brief: at least 500)."
+    },
+    "seed": {
+      "value": 1225,
+      "unit": "",
+      "note": "Seed for the Monte Carlo."
+    },
+    "jet_failure_per_fh": {
+      "value": 0.004,
+      "unit": "/h",
+      "note": "SR-72S in-flight failure rate, as in layer 9."
+    },
+    "tanker_failure_per_fh": {
+      "value": 0.002,
+      "unit": "/h",
+      "note": "KC-25 failure that ends a sortie (estimate; airliner-class is far lower, about 0.0001-0.001)."
+    },
+    "eject_share": {
+      "value": 0.05,
+      "unit": "",
+      "note": "Share of jet failures where the crew ejects (estimate)."
+    },
+    "tanker_launch_min": {
+      "value": 45,
+      "unit": "min",
+      "note": "Spare KC-25 call to launch (estimate)."
+    },
+    "jet_max_wait_min": {
+      "value": 20,
+      "unit": "min",
+      "note": "How long a jet can wait for a late tanker on its fuel reserve before it must abort (4 t reserve at Mach 0.8 burn; estimate)."
+    },
+    "storm_close_cold": {
+      "value": 0.08,
+      "unit": "",
+      "note": "Chance a cold-weather base is closed by a snowstorm at some point in the night (estimate)."
+    },
+    "storm_close_warm": {
+      "value": 0.02,
+      "unit": "",
+      "note": "Chance for any other base, thunderstorms (estimate)."
+    },
+    "storm_hours_min": {
+      "value": 3,
+      "unit": "h",
+      "note": "Shortest closure (estimate)."
+    },
+    "storm_hours_max": {
+      "value": 10,
+      "unit": "h",
+      "note": "Longest closure (estimate)."
+    },
+    "storm_forecast_h": {
+      "value": 6,
+      "unit": "h",
+      "note": "Closures are forecast this far ahead, so flights are re-planned without a scramble (estimate)."
+    },
+    "outages_per_night": {
+      "value": 0.5,
+      "unit": "",
+      "note": "Expected Tinsel network outages in one region per night (estimate)."
+    },
+    "outage_radius_km": {
+      "value": 1500,
+      "unit": "km",
+      "note": "Size of an outage region (estimate)."
+    },
+    "outage_min_min": {
+      "value": 30,
+      "unit": "min",
+      "note": "Shortest outage (estimate)."
+    },
+    "outage_max_min": {
+      "value": 120,
+      "unit": "min",
+      "note": "Longest outage (estimate)."
+    },
+    "outage_rendezvous_delay_min": {
+      "value": 10,
+      "unit": "min",
+      "note": "Extra time to join a tanker without the datalink (estimate)."
+    },
+    "naughty_changes_per_home": {
+      "value": 2e-05,
+      "unit": "",
+      "note": "Last-minute naughty/nice list changes per home (estimate; about 7,000 tonight). Half are nice children added."
+    },
+    "spare_search_runs": {
+      "value": 4000,
+      "unit": "",
+      "note": "Runs per spare level when searching for the fleet that reaches 99.9%."
+    },
+    "target_perfect": {
+      "value": 0.999,
+      "unit": "",
+      "note": "Target chance of a perfect night (brief: 99.9%)."
+    },
+    "list_freeze_min": {
+      "value": 60,
+      "unit": "min",
+      "note": "The list closes this long before a zone's window ends; changes after that go on next year's list (estimate)."
+    }
+  },
+  "viewer": {
+    "sr72s": {
+      "length_m": {
+        "value": 33,
+        "unit": "m",
+        "note": "SR-71: length 32.7 m, span 16.9 m, height 5.6 m (Lockheed). The SR-72S keeps the size (brief)."
+      },
+      "span_m": {
+        "value": 18,
+        "unit": "m",
+        "note": "Visual pass brief: ~18 m (SR-71 16.9 m; the SR-72S cranked delta is a little wider)"
+      },
+      "height_m": {
+        "value": 5.6,
+        "unit": "m",
+        "note": "Height on the ground"
+      }
+    },
+    "kc25": {
+      "length_m": {
+        "value": 25,
+        "unit": "m",
+        "note": "Flying wing like the B-2 (span 52.4 m, length 21 m, height 5.2 m), scaled to the brief's 60 m span."
+      },
+      "span_m": {
+        "value": 60,
+        "unit": "m",
+        "note": "Wingspan"
+      },
+      "height_m": {
+        "value": 5.5,
+        "unit": "m",
+        "note": "Height on the ground"
+      }
+    },
+    "e25": {
+      "length_m": {
+        "value": 20,
+        "unit": "m",
+        "note": "Flying wing, brief span 45 m; length from B-2 proportions (estimate)."
+      },
+      "span_m": {
+        "value": 45,
+        "unit": "m",
+        "note": "Wingspan"
+      },
+      "height_m": {
+        "value": 5,
+        "unit": "m",
+        "note": "Height on the ground"
+      }
+    },
+    "rq24": {
+      "length_m": {
+        "value": 14.5,
+        "unit": "m",
+        "note": "RQ-4 Global Hawk: span 39.9 m, length 14.5 m, height 4.7 m (USAF fact sheet)."
+      },
+      "span_m": {
+        "value": 40,
+        "unit": "m",
+        "note": "Wingspan"
+      },
+      "height_m": {
+        "value": 4.7,
+        "unit": "m",
+        "note": "Height on the ground"
+      }
+    },
+    "tinsel": {
+      "length_m": {
+        "value": 4,
+        "unit": "m",
+        "note": "Airbus Zephyr: span 25 m; length and height estimates for a very light solar glider."
+      },
+      "span_m": {
+        "value": 25,
+        "unit": "m",
+        "note": "Wingspan"
+      },
+      "height_m": {
+        "value": 1.5,
+        "unit": "m",
+        "note": "Height on the ground"
+      }
+    },
+    "c26": {
+      "length_m": {
+        "value": 45,
+        "unit": "m",
+        "note": "Blended wing body for 80 t; C-17 for comparison: span 51.8 m, length 53 m, height 16.8 m (estimate)."
+      },
+      "span_m": {
+        "value": 65,
+        "unit": "m",
+        "note": "Visual pass brief: ~65 m blended wing body (C-17 51.7 m, An-124 73.3 m bracket it)"
+      },
+      "height_m": {
+        "value": 15,
+        "unit": "m",
+        "note": "Height on the ground"
+      }
+    },
+    "hh28": {
+      "length_m": {
+        "value": 17.5,
+        "unit": "m",
+        "note": "V-22 Osprey: length 17.5 m, width 25.8 m with rotors turning, height 6.7 m, rotor 11.6 m (Bell Boeing)."
+      },
+      "span_m": {
+        "value": 25.8,
+        "unit": "m",
+        "note": "Wingspan"
+      },
+      "height_m": {
+        "value": 6.7,
+        "unit": "m",
+        "note": "Height on the ground"
+      },
+      "rotor_m": {
+        "value": 11.5,
+        "unit": "m",
+        "note": "Visual pass brief: rotors ~11.5 m across (V-280: 10.7 m). Span with rotors stays 25.8 m, so the nacelles sit 7.15 m either side of the centreline"
+      }
+    },
+    "c27": {
+      "length_m": {
+        "value": 20.4,
+        "unit": "m",
+        "note": "Business-jet class, e.g. Gulfstream G280: length 20.4 m, span 19.2 m, height 6.5 m."
+      },
+      "span_m": {
+        "value": 19.2,
+        "unit": "m",
+        "note": "Wingspan"
+      },
+      "height_m": {
+        "value": 6.5,
+        "unit": "m",
+        "note": "Height on the ground"
+      }
+    },
+    "person_height_m": {
+      "value": 1.8,
+      "unit": "m",
+      "note": "Visual pass brief: a 1.8 m person for scale"
+    },
+    "elf_height_m": {
+      "value": 1.2,
+      "unit": "m",
+      "note": "An elf (magic)."
+    },
+    "reindeer_length_m": {
+      "value": 1.9,
+      "unit": "m",
+      "note": "Reindeer body length 1.6-2.1 m, shoulder height 0.85-1.35 m (real)."
+    },
+    "reindeer_shoulder_m": {
+      "value": 1.2,
+      "unit": "m",
+      "note": "Visual pass brief: 1.2 m at the shoulder (large male reindeer reach about 1.1-1.4 m)"
+    },
+    "boom_length_m": {
+      "value": 14,
+      "unit": "m",
+      "note": "Flying boom at contact, pivot to nozzle (estimate; KC-135-class booms telescope to roughly this)."
+    },
+    "boom_angle_deg": {
+      "value": 30,
+      "unit": "deg",
+      "note": "Boom angle below the tanker at contact (estimate; booms work at about 20-40 deg)."
+    }
+  }
+}

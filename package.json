@@ -1,0 +1,13 @@
+{
+  "name": "santa-fleet-sim",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "serve": ".venv/bin/python -m http.server 8765"
+  },
+  "devDependencies": {
+    "three": "^0.170.0",
+    "vitest": "^5.1.2"
+  }
+}

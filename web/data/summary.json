@@ -1,0 +1,1061 @@
+{
+ "generated": "2026-12-21 21:54 UTC",
+ "scenario": "Operation Silent Night \u2014 baseline",
+ "grid_deg": 0.25,
+ "records": 191881,
+ "cells_with_people": 173251,
+ "population": 8191988536.304919,
+ "children_under_18": 2419336830.758792,
+ "homes_to_visit": 363736372.6831631,
+ "children_visited": 786288996.6793065,
+ "unassigned_country_population": 324600.89679578226,
+ "window": {
+  "local": "22:00\u201305:00",
+  "first_start_utc": "2026-12-24 08:00 UTC",
+  "first_zone": "Pacific/Kiritimati",
+  "first_zone_offset_min": 840,
+  "last_end_utc": "2026-12-25 16:00 UTC",
+  "last_zone": "Pacific/Niue",
+  "last_zone_offset_min": -660,
+  "hours_populated": 32.0,
+  "hours_all_zones_incl_uninhabited": 33.0,
+  "first_any_zone": "Pacific/Kiritimati",
+  "last_any_zone": "Etc/GMT+12",
+  "start_min": 480,
+  "end_min": 2400
+ },
+ "homes_by_utc_offset": [
+  {
+   "offset_min": 840,
+   "homes": 2785.1378721772167,
+   "pop": 11663.600474746898,
+   "zones": [
+    "Pacific/Kiritimati"
+   ]
+  },
+  {
+   "offset_min": 825,
+   "homes": 69.99321012646979,
+   "pop": 638.382385159377,
+   "zones": [
+    "Pacific/Chatham"
+   ]
+  },
+  {
+   "offset_min": 780,
+   "homes": 670963.4524037141,
+   "pop": 5653828.812222962,
+   "zones": [
+    "Pacific/Apia",
+    "Pacific/Auckland",
+    "Pacific/Fakaofo",
+    "Pacific/Kanton",
+    "Pacific/Tongatapu"
+   ]
+  },
+  {
+   "offset_min": 720,
+   "homes": 200169.05028640237,
+   "pop": 1503355.0323839076,
+   "zones": [
+    "Asia/Anadyr",
+    "Asia/Kamchatka",
+    "Pacific/Fiji",
+    "Pacific/Funafuti",
+    "Pacific/Kwajalein",
+    "Pacific/Majuro",
+    "Pacific/Nauru",
+    "Pacific/Norfolk",
+    "Pacific/Tarawa",
+    "Pacific/Wallis"
+   ]
+  },
+  {
+   "offset_min": 660,
+   "homes": 2179236.531434049,
+   "pop": 18885273.6144529,
+   "zones": [
+    "Asia/Magadan",
+    "Asia/Sakhalin",
+    "Asia/Srednekolymsk",
+    "Australia/Hobart",
+    "Australia/Lord_Howe",
+    "Australia/Melbourne",
+    "Australia/Sydney",
+    "Pacific/Bougainville",
+    "Pacific/Efate",
+    "Pacific/Guadalcanal",
+    "Pacific/Kosrae",
+    "Pacific/Noumea",
+    "Pacific/Pohnpei"
+   ]
+  },
+  {
+   "offset_min": 630,
+   "homes": 199014.36284482537,
+   "pop": 1852226.39721223,
+   "zones": [
+    "Australia/Adelaide",
+    "Australia/Broken_Hill"
+   ]
+  },
+  {
+   "offset_min": 600,
+   "homes": 3172072.675776324,
+   "pop": 19500461.591962174,
+   "zones": [
+    "Asia/Ust-Nera",
+    "Asia/Vladivostok",
+    "Australia/Brisbane",
+    "Australia/Lindeman",
+    "Pacific/Chuuk",
+    "Pacific/Guam",
+    "Pacific/Port_Moresby",
+    "Pacific/Saipan"
+   ]
+  },
+  {
+   "offset_min": 570,
+   "homes": 28435.497969480144,
+   "pop": 264648.6888255889,
+   "zones": [
+    "Australia/Darwin"
+   ]
+  },
+  {
+   "offset_min": 540,
+   "homes": 8372277.877942308,
+   "pop": 216666895.98451504,
+   "zones": [
+    "Asia/Chita",
+    "Asia/Dili",
+    "Asia/Jayapura",
+    "Asia/Khandyga",
+    "Asia/Pyongyang",
+    "Asia/Seoul",
+    "Asia/Tokyo",
+    "Asia/Yakutsk",
+    "Pacific/Palau"
+   ]
+  },
+  {
+   "offset_min": 525,
+   "homes": 11.034673269224182,
+   "pop": 102.69951366609894,
+   "zones": [
+    "Australia/Eucla"
+   ]
+  },
+  {
+   "offset_min": 480,
+   "homes": 46513055.46284277,
+   "pop": 1649541965.707777,
+   "zones": [
+    "Asia/Brunei",
+    "Asia/Hong_Kong",
+    "Asia/Irkutsk",
+    "Asia/Kuala_Lumpur",
+    "Asia/Kuching",
+    "Asia/Macau",
+    "Asia/Makassar",
+    "Asia/Manila",
+    "Asia/Shanghai",
+    "Asia/Singapore",
+    "Asia/Taipei",
+    "Asia/Ulaanbaatar",
+    "Australia/Perth"
+   ]
+  },
+  {
+   "offset_min": 420,
+   "homes": 9554434.78082602,
+   "pop": 431999196.9140417,
+   "zones": [
+    "Asia/Bangkok",
+    "Asia/Barnaul",
+    "Asia/Ho_Chi_Minh",
+    "Asia/Hovd",
+    "Asia/Jakarta",
+    "Asia/Krasnoyarsk",
+    "Asia/Novokuznetsk",
+    "Asia/Novosibirsk",
+    "Asia/Phnom_Penh",
+    "Asia/Pontianak",
+    "Asia/Tomsk",
+    "Asia/Vientiane",
+    "Indian/Christmas"
+   ]
+  },
+  {
+   "offset_min": 390,
+   "homes": 1201524.1974230874,
+   "pop": 55116150.26203686,
+   "zones": [
+    "Asia/Yangon",
+    "Indian/Cocos"
+   ]
+  },
+  {
+   "offset_min": 360,
+   "homes": 1451253.2471715766,
+   "pop": 212154649.90625563,
+   "zones": [
+    "Asia/Bishkek",
+    "Asia/Dhaka",
+    "Asia/Omsk",
+    "Asia/Thimphu",
+    "Asia/Urumqi"
+   ]
+  },
+  {
+   "offset_min": 345,
+   "homes": 141684.0179049819,
+   "pop": 31619787.388992667,
+   "zones": [
+    "Asia/Kathmandu"
+   ]
+  },
+  {
+   "offset_min": 330,
+   "homes": 5878903.579093262,
+   "pop": 1476654744.5629647,
+   "zones": [
+    "Asia/Colombo",
+    "Asia/Kolkata"
+   ]
+  },
+  {
+   "offset_min": 300,
+   "homes": 4631975.606946165,
+   "pop": 344622448.106659,
+   "zones": [
+    "Asia/Almaty",
+    "Asia/Aqtau",
+    "Asia/Aqtobe",
+    "Asia/Ashgabat",
+    "Asia/Atyrau",
+    "Asia/Dushanbe",
+    "Asia/Karachi",
+    "Asia/Oral",
+    "Asia/Qostanay",
+    "Asia/Qyzylorda",
+    "Asia/Samarkand",
+    "Asia/Tashkent",
+    "Asia/Yekaterinburg",
+    "Indian/Maldives"
+   ]
+  },
+  {
+   "offset_min": 270,
+   "homes": 287736.9339962857,
+   "pop": 44339462.63964781,
+   "zones": [
+    "Asia/Kabul"
+   ]
+  },
+  {
+   "offset_min": 240,
+   "homes": 1695899.7718503214,
+   "pop": 42712520.041130714,
+   "zones": [
+    "Asia/Baku",
+    "Asia/Dubai",
+    "Asia/Muscat",
+    "Asia/Tbilisi",
+    "Asia/Yerevan",
+    "Etc/GMT-4",
+    "Europe/Astrakhan",
+    "Europe/Samara",
+    "Europe/Saratov",
+    "Europe/Ulyanovsk",
+    "Indian/Mahe",
+    "Indian/Mauritius",
+    "Indian/Reunion"
+   ]
+  },
+  {
+   "offset_min": 210,
+   "homes": 401766.55554851395,
+   "pop": 90505861.62688355,
+   "zones": [
+    "Asia/Tehran"
+   ]
+  },
+  {
+   "offset_min": 180,
+   "homes": 42809386.94247797,
+   "pop": 724224822.5201061,
+   "zones": [
+    "Africa/Addis_Ababa",
+    "Africa/Asmara",
+    "Africa/Dar_es_Salaam",
+    "Africa/Djibouti",
+    "Africa/Kampala",
+    "Africa/Mogadishu",
+    "Africa/Nairobi",
+    "Asia/Aden",
+    "Asia/Amman",
+    "Asia/Baghdad",
+    "Asia/Bahrain",
+    "Asia/Damascus",
+    "Asia/Kuwait",
+    "Asia/Qatar",
+    "Asia/Riyadh",
+    "Europe/Istanbul",
+    "Europe/Kirov",
+    "Europe/Minsk",
+    "Europe/Moscow",
+    "Europe/Simferopol",
+    "Europe/Volgograd",
+    "Indian/Antananarivo",
+    "Indian/Comoro",
+    "Indian/Mayotte"
+   ]
+  },
+  {
+   "offset_min": 120,
+   "homes": 35518637.12542319,
+   "pop": 566949251.8822528,
+   "zones": [
+    "Africa/Blantyre",
+    "Africa/Bujumbura",
+    "Africa/Cairo",
+    "Africa/Gaborone",
+    "Africa/Harare",
+    "Africa/Johannesburg",
+    "Africa/Juba",
+    "Africa/Khartoum",
+    "Africa/Kigali",
+    "Africa/Lubumbashi",
+    "Africa/Lusaka",
+    "Africa/Maputo",
+    "Africa/Maseru",
+    "Africa/Mbabane",
+    "Africa/Tripoli",
+    "Africa/Windhoek",
+    "Asia/Beirut",
+    "Asia/Famagusta",
+    "Asia/Gaza",
+    "Asia/Hebron",
+    "Asia/Jerusalem",
+    "Asia/Nicosia",
+    "Etc/GMT-2",
+    "Europe/Athens",
+    "Europe/Bucharest",
+    "Europe/Chisinau",
+    "Europe/Helsinki",
+    "Europe/Kaliningrad",
+    "Europe/Kyiv",
+    "Europe/Mariehamn",
+    "Europe/Riga",
+    "Europe/Sofia",
+    "Europe/Tallinn",
+    "Europe/Vilnius"
+   ]
+  },
+  {
+   "offset_min": 60,
+   "homes": 62523717.76784653,
+   "pop": 889307364.83689,
+   "zones": [
+    "Africa/Algiers",
+    "Africa/Bangui",
+    "Africa/Brazzaville",
+    "Africa/Ceuta",
+    "Africa/Douala",
+    "Africa/Kinshasa",
+    "Africa/Lagos",
+    "Africa/Libreville",
+    "Africa/Luanda",
+    "Africa/Malabo",
+    "Africa/Ndjamena",
+    "Africa/Niamey",
+    "Africa/Porto-Novo",
+    "Africa/Tunis",
+    "Arctic/Longyearbyen",
+    "Europe/Amsterdam",
+    "Europe/Andorra",
+    "Europe/Belgrade",
+    "Europe/Berlin",
+    "Europe/Bratislava",
+    "Europe/Brussels",
+    "Europe/Budapest",
+    "Europe/Busingen",
+    "Europe/Copenhagen",
+    "Europe/Gibraltar",
+    "Europe/Ljubljana",
+    "Europe/Luxembourg",
+    "Europe/Madrid",
+    "Europe/Malta",
+    "Europe/Monaco",
+    "Europe/Oslo",
+    "Europe/Paris",
+    "Europe/Podgorica",
+    "Europe/Prague",
+    "Europe/Rome",
+    "Europe/San_Marino",
+    "Europe/Sarajevo",
+    "Europe/Skopje",
+    "Europe/Stockholm",
+    "Europe/Tirane",
+    "Europe/Vaduz",
+    "Europe/Vatican",
+    "Europe/Vienna",
+    "Europe/Warsaw",
+    "Europe/Zagreb",
+    "Europe/Zurich"
+   ]
+  },
+  {
+   "offset_min": 0,
+   "homes": 17589148.299380027,
+   "pop": 308666672.5299184,
+   "zones": [
+    "Africa/Abidjan",
+    "Africa/Accra",
+    "Africa/Bamako",
+    "Africa/Banjul",
+    "Africa/Bissau",
+    "Africa/Casablanca",
+    "Africa/Conakry",
+    "Africa/Dakar",
+    "Africa/El_Aaiun",
+    "Africa/Freetown",
+    "Africa/Lome",
+    "Africa/Monrovia",
+    "Africa/Nouakchott",
+    "Africa/Ouagadougou",
+    "Africa/Sao_Tome",
+    "Atlantic/Canary",
+    "Atlantic/Faroe",
+    "Atlantic/Madeira",
+    "Atlantic/Reykjavik",
+    "Atlantic/St_Helena",
+    "Europe/Dublin",
+    "Europe/Guernsey",
+    "Europe/Isle_of_Man",
+    "Europe/Jersey",
+    "Europe/Lisbon",
+    "Europe/London"
+   ]
+  },
+  {
+   "offset_min": -60,
+   "homes": 54236.44738299712,
+   "pop": 835087.2965420359,
+   "zones": [
+    "Atlantic/Azores",
+    "Atlantic/Cape_Verde"
+   ]
+  },
+  {
+   "offset_min": -120,
+   "homes": 5990.092536956899,
+   "pop": 59258.794392442884,
+   "zones": [
+    "America/Noronha",
+    "America/Nuuk",
+    "America/Scoresbysund"
+   ]
+  },
+  {
+   "offset_min": -180,
+   "homes": 30750430.508158486,
+   "pop": 281472488.77828145,
+   "zones": [
+    "America/Araguaina",
+    "America/Argentina/Buenos_Aires",
+    "America/Argentina/Catamarca",
+    "America/Argentina/Cordoba",
+    "America/Argentina/Jujuy",
+    "America/Argentina/La_Rioja",
+    "America/Argentina/Mendoza",
+    "America/Argentina/Rio_Gallegos",
+    "America/Argentina/Salta",
+    "America/Argentina/San_Juan",
+    "America/Argentina/San_Luis",
+    "America/Argentina/Tucuman",
+    "America/Argentina/Ushuaia",
+    "America/Asuncion",
+    "America/Bahia",
+    "America/Belem",
+    "America/Cayenne",
+    "America/Coyhaique",
+    "America/Fortaleza",
+    "America/Maceio",
+    "America/Miquelon",
+    "America/Montevideo",
+    "America/Paramaribo",
+    "America/Punta_Arenas",
+    "America/Recife",
+    "America/Santarem",
+    "America/Santiago",
+    "America/Sao_Paulo",
+    "Atlantic/Stanley"
+   ]
+  },
+  {
+   "offset_min": -210,
+   "homes": 42654.23750452177,
+   "pop": 518270.5835431988,
+   "zones": [
+    "America/St_Johns"
+   ]
+  },
+  {
+   "offset_min": -240,
+   "homes": 11159257.103639917,
+   "pop": 88952089.0147337,
+   "zones": [
+    "America/Anguilla",
+    "America/Antigua",
+    "America/Aruba",
+    "America/Barbados",
+    "America/Blanc-Sablon",
+    "America/Boa_Vista",
+    "America/Campo_Grande",
+    "America/Caracas",
+    "America/Cuiaba",
+    "America/Curacao",
+    "America/Dominica",
+    "America/Glace_Bay",
+    "America/Goose_Bay",
+    "America/Grenada",
+    "America/Guadeloupe",
+    "America/Guyana",
+    "America/Halifax",
+    "America/Havana",
+    "America/Kralendijk",
+    "America/La_Paz",
+    "America/Lower_Princes",
+    "America/Manaus",
+    "America/Marigot",
+    "America/Martinique",
+    "America/Moncton",
+    "America/Montserrat",
+    "America/Port_of_Spain",
+    "America/Porto_Velho",
+    "America/Puerto_Rico",
+    "America/Santo_Domingo",
+    "America/St_Barthelemy",
+    "America/St_Kitts",
+    "America/St_Lucia",
+    "America/St_Thomas",
+    "America/St_Vincent",
+    "America/Thule",
+    "America/Tortola",
+    "Atlantic/Bermuda"
+   ]
+  },
+  {
+   "offset_min": -300,
+   "homes": 33539347.96810686,
+   "pop": 314139641.53515834,
+   "zones": [
+    "America/Atikokan",
+    "America/Bogota",
+    "America/Cancun",
+    "America/Cayman",
+    "America/Detroit",
+    "America/Eirunepe",
+    "America/Grand_Turk",
+    "America/Guayaquil",
+    "America/Indiana/Indianapolis",
+    "America/Indiana/Marengo",
+    "America/Indiana/Petersburg",
+    "America/Indiana/Vevay",
+    "America/Indiana/Vincennes",
+    "America/Indiana/Winamac",
+    "America/Iqaluit",
+    "America/Jamaica",
+    "America/Kentucky/Louisville",
+    "America/Kentucky/Monticello",
+    "America/Lima",
+    "America/Nassau",
+    "America/New_York",
+    "America/Panama",
+    "America/Port-au-Prince",
+    "America/Rio_Branco",
+    "America/Toronto",
+    "America/Winnipeg",
+    "Etc/GMT+5",
+    "Pacific/Easter"
+   ]
+  },
+  {
+   "offset_min": -360,
+   "homes": 32892895.938265298,
+   "pop": 269855267.8165077,
+   "zones": [
+    "America/Bahia_Banderas",
+    "America/Belize",
+    "America/Chicago",
+    "America/Chihuahua",
+    "America/Costa_Rica",
+    "America/Edmonton",
+    "America/El_Salvador",
+    "America/Guatemala",
+    "America/Indiana/Knox",
+    "America/Indiana/Tell_City",
+    "America/Inuvik",
+    "America/Managua",
+    "America/Matamoros",
+    "America/Menominee",
+    "America/Merida",
+    "America/Mexico_City",
+    "America/Monterrey",
+    "America/North_Dakota/Beulah",
+    "America/North_Dakota/Center",
+    "America/North_Dakota/New_Salem",
+    "America/Ojinaga",
+    "America/Rankin_Inlet",
+    "America/Regina",
+    "America/Resolute",
+    "America/Swift_Current",
+    "America/Tegucigalpa",
+    "Pacific/Galapagos"
+   ]
+  },
+  {
+   "offset_min": -420,
+   "homes": 4096881.587578596,
+   "pop": 39705208.891226076,
+   "zones": [
+    "America/Boise",
+    "America/Cambridge_Bay",
+    "America/Ciudad_Juarez",
+    "America/Creston",
+    "America/Dawson",
+    "America/Dawson_Creek",
+    "America/Denver",
+    "America/Fort_Nelson",
+    "America/Hermosillo",
+    "America/Mazatlan",
+    "America/Phoenix",
+    "America/Vancouver",
+    "America/Whitehorse"
+   ]
+  },
+  {
+   "offset_min": -480,
+   "homes": 5926481.92739035,
+   "pop": 60909861.8457885,
+   "zones": [
+    "America/Los_Angeles",
+    "America/Tijuana",
+    "Pacific/Pitcairn"
+   ]
+  },
+  {
+   "offset_min": -540,
+   "homes": 80674.99823252135,
+   "pop": 849347.1488339347,
+   "zones": [
+    "America/Anchorage",
+    "America/Juneau",
+    "America/Metlakatla",
+    "America/Nome",
+    "America/Sitka",
+    "America/Yakutat",
+    "Pacific/Gambier"
+   ]
+  },
+  {
+   "offset_min": -570,
+   "homes": 137.10045340267482,
+   "pop": 7705.958989311941,
+   "zones": [
+    "Pacific/Marquesas"
+   ]
+  },
+  {
+   "offset_min": -600,
+   "homes": 154730.1236730824,
+   "pop": 1885218.9114359198,
+   "zones": [
+    "America/Adak",
+    "Pacific/Honolulu",
+    "Pacific/Rarotonga",
+    "Pacific/Tahiti"
+   ]
+  },
+  {
+   "offset_min": -660,
+   "homes": 8494.747096760791,
+   "pop": 45095.99998119347,
+   "zones": [
+    "Pacific/Niue",
+    "Pacific/Pago_Pago"
+   ]
+  },
+  {
+   "offset_min": -720,
+   "homes": 0.0,
+   "pop": 0.0,
+   "zones": []
+  }
+ ],
+ "top_countries_by_homes": [
+  {
+   "code": "USA",
+   "name": "United States",
+   "region": "North America",
+   "pop": 343742110.01654273,
+   "children": 73145993.49740823,
+   "homes": 32723207.617261577,
+   "child_share": 0.21279322889444083,
+   "visit_share_default": 0.85,
+   "kids_per_household_default": 1.9
+  },
+  {
+   "code": "BRA",
+   "name": "Brazil",
+   "region": "Latin America & Caribbean",
+   "pop": 219061796.2832089,
+   "children": 52302248.48944737,
+   "homes": 23536011.820251316,
+   "child_share": 0.23875568162432864,
+   "visit_share_default": 0.9,
+   "kids_per_household_default": 2.0
+  },
+  {
+   "code": "PHL",
+   "name": "Philippines",
+   "region": "East Asia & Pacific",
+   "pop": 120789485.67309552,
+   "children": 40728456.45779315,
+   "homes": 22909756.757508647,
+   "child_share": 0.33718544483267837,
+   "visit_share_default": 0.9,
+   "kids_per_household_default": 1.6
+  },
+  {
+   "code": "CHN",
+   "name": "China",
+   "region": "East Asia & Pacific",
+   "pop": 1424594018.6062496,
+   "children": 278104845.5853808,
+   "homes": 20857863.41890356,
+   "child_share": 0.19521691229439841,
+   "visit_share_default": 0.12,
+   "kids_per_household_default": 1.6
+  },
+  {
+   "code": "MEX",
+   "name": "Mexico",
+   "region": "Latin America & Caribbean",
+   "pop": 130141428.6786252,
+   "children": 38547726.412213445,
+   "homes": 17346476.88549605,
+   "child_share": 0.29619873397428464,
+   "visit_share_default": 0.9,
+   "kids_per_household_default": 2.0
+  },
+  {
+   "code": "NGA",
+   "name": "Nigeria",
+   "region": "Sub-Saharan Africa",
+   "pop": 234364495.89661586,
+   "children": 111875348.56442149,
+   "homes": 17154220.113211296,
+   "child_share": 0.4773562144573833,
+   "visit_share_default": 0.46,
+   "kids_per_household_default": 3.0
+  },
+  {
+   "code": "ETH",
+   "name": "Ethiopia",
+   "region": "Sub-Saharan Africa",
+   "pop": 132177698.22301878,
+   "children": 60417222.28819637,
+   "homes": 12486225.939560583,
+   "child_share": 0.45709089430696936,
+   "visit_share_default": 0.62,
+   "kids_per_household_default": 3.0
+  },
+  {
+   "code": "COD",
+   "name": "Democratic Republic of the Congo",
+   "region": "Sub-Saharan Africa",
+   "pop": 108763896.21823807,
+   "children": 56867523.672469355,
+   "homes": 11942179.971218564,
+   "child_share": 0.5228529470695215,
+   "visit_share_default": 0.63,
+   "kids_per_household_default": 3.0
+  },
+  {
+   "code": "RUS",
+   "name": "Russian Federation",
+   "region": "Europe & Central Asia",
+   "pop": 145701636.64312226,
+   "children": 29969886.147318386,
+   "homes": 10577606.875524137,
+   "child_share": 0.20569354495808329,
+   "visit_share_default": 0.6,
+   "kids_per_household_default": 1.7
+  },
+  {
+   "code": "TZA",
+   "name": "Tanzania",
+   "region": "Sub-Saharan Africa",
+   "pop": 71486562.38468862,
+   "children": 35082585.56533237,
+   "homes": 7367342.968719797,
+   "child_share": 0.4907577647466589,
+   "visit_share_default": 0.63,
+   "kids_per_household_default": 3.0
+  },
+  {
+   "code": "IDN",
+   "name": "Indonesia",
+   "region": "East Asia & Pacific",
+   "pop": 281855960.3645533,
+   "children": 83251910.56435497,
+   "homes": 6243893.292326623,
+   "child_share": 0.29537040996641234,
+   "visit_share_default": 0.12,
+   "kids_per_household_default": 1.6
+  },
+  {
+   "code": "COL",
+   "name": "Colombia",
+   "region": "Latin America & Caribbean",
+   "pop": 52524650.69295047,
+   "children": 13015650.997253347,
+   "homes": 5857042.948764006,
+   "child_share": 0.24780081020129896,
+   "visit_share_default": 0.9,
+   "kids_per_household_default": 2.0
+  },
+  {
+   "code": "GBR",
+   "name": "United Kingdom",
+   "region": "Europe & Central Asia",
+   "pop": 68181777.81136335,
+   "children": 14146261.295200914,
+   "homes": 5824931.121553318,
+   "child_share": 0.20747862184437293,
+   "visit_share_default": 0.7,
+   "kids_per_household_default": 1.7
+  },
+  {
+   "code": "DEU",
+   "name": "Germany",
+   "region": "Europe & Central Asia",
+   "pop": 83290801.32377034,
+   "children": 13868761.999064127,
+   "homes": 5710666.705496993,
+   "child_share": 0.16651012811310442,
+   "visit_share_default": 0.7,
+   "kids_per_household_default": 1.7
+  },
+  {
+   "code": "IND",
+   "name": "India",
+   "region": "South Asia",
+   "pop": 1454459634.6888049,
+   "children": 434756259.5543728,
+   "homes": 5670733.820274428,
+   "child_share": 0.2989125646291263,
+   "visit_share_default": 0.03,
+   "kids_per_household_default": 2.3
+  },
+  {
+   "code": "FRA",
+   "name": "France",
+   "region": "Europe & Central Asia",
+   "pop": 67286856.87283324,
+   "children": 13603006.195921136,
+   "homes": 5601237.845379291,
+   "child_share": 0.20216438734283168,
+   "visit_share_default": 0.7,
+   "kids_per_household_default": 1.7
+  },
+  {
+   "code": "ARG",
+   "name": "Argentina",
+   "region": "Latin America & Caribbean",
+   "pop": 46331354.6416885,
+   "children": 12172252.076371213,
+   "homes": 5477513.434367046,
+   "child_share": 0.2627216961495604,
+   "visit_share_default": 0.9,
+   "kids_per_household_default": 2.0
+  },
+  {
+   "code": "UGA",
+   "name": "Uganda",
+   "region": "Sub-Saharan Africa",
+   "pop": 51442319.1876475,
+   "children": 25982916.434033755,
+   "homes": 5456412.451147089,
+   "child_share": 0.5050883561305856,
+   "visit_share_default": 0.63,
+   "kids_per_household_default": 3.0
+  },
+  {
+   "code": "JPN",
+   "name": "Japan",
+   "region": "East Asia & Pacific",
+   "pop": 121956461.75003566,
+   "children": 17289514.426461495,
+   "homes": 5402973.258269217,
+   "child_share": 0.14176792421133388,
+   "visit_share_default": 0.5,
+   "kids_per_household_default": 1.6
+  },
+  {
+   "code": "KEN",
+   "name": "Kenya",
+   "region": "Sub-Saharan Africa",
+   "pop": 57566510.532002136,
+   "children": 25182429.072876476,
+   "homes": 5288310.10530406,
+   "child_share": 0.4374492884865266,
+   "visit_share_default": 0.63,
+   "kids_per_household_default": 3.0
+  },
+  {
+   "code": "PER",
+   "name": "Peru",
+   "region": "Latin America & Caribbean",
+   "pop": 34968858.9460573,
+   "children": 10157586.662629379,
+   "homes": 4570913.998183221,
+   "child_share": 0.2904752104807994,
+   "visit_share_default": 0.9,
+   "kids_per_household_default": 2.0
+  },
+  {
+   "code": "VEN",
+   "name": "Venezuela",
+   "region": "Latin America & Caribbean",
+   "pop": 29947601.490446776,
+   "children": 9373740.795083037,
+   "homes": 4218183.357787367,
+   "child_share": 0.3130047258733973,
+   "visit_share_default": 0.9,
+   "kids_per_household_default": 2.0
+  },
+  {
+   "code": "AGO",
+   "name": "Angola",
+   "region": "Sub-Saharan Africa",
+   "pop": 38864155.978938654,
+   "children": 19709040.316612415,
+   "homes": 4138898.466488607,
+   "child_share": 0.5071264207382551,
+   "visit_share_default": 0.63,
+   "kids_per_household_default": 3.0
+  },
+  {
+   "code": "ZAF",
+   "name": "South Africa",
+   "region": "Sub-Saharan Africa",
+   "pop": 61689621.97822882,
+   "children": 19064937.16542294,
+   "homes": 4003636.804738817,
+   "child_share": 0.3090461013385888,
+   "visit_share_default": 0.63,
+   "kids_per_household_default": 3.0
+  },
+  {
+   "code": "MOZ",
+   "name": "Mozambique",
+   "region": "Sub-Saharan Africa",
+   "pop": 35778140.865504295,
+   "children": 18249105.387755234,
+   "homes": 3832312.131428599,
+   "child_share": 0.510062986681072,
+   "visit_share_default": 0.63,
+   "kids_per_household_default": 3.0
+  }
+ ],
+ "by_region": [
+  {
+   "region": "Antarctica",
+   "pop": 0.0,
+   "children": 0.0,
+   "homes": 0.0
+  },
+  {
+   "region": "East Asia & Pacific",
+   "pop": 2404781185.26707,
+   "children": 527028192.11213857,
+   "homes": 70839578.31297648
+  },
+  {
+   "region": "Europe & Central Asia",
+   "pop": 928696539.8181748,
+   "children": 193871524.31947792,
+   "homes": 58263413.98973828
+  },
+  {
+   "region": "Latin America & Caribbean",
+   "pop": 673634163.9551212,
+   "children": 183496848.73439842,
+   "homes": 82573581.93047929
+  },
+  {
+   "region": "Middle East & North Africa",
+   "pop": 515800403.10671145,
+   "children": 176011214.2663589,
+   "homes": 3170285.576574275
+  },
+  {
+   "region": "North America",
+   "pop": 383219700.0578413,
+   "children": 80407654.31115387,
+   "homes": 35971845.34972674
+  },
+  {
+   "region": "South Asia",
+   "pop": 1980116377.8354788,
+   "children": 641087057.3969009,
+   "homes": 8489833.348395834
+  },
+  {
+   "region": "Sub-Saharan Africa",
+   "pop": 1305415565.3677254,
+   "children": 617336959.349325,
+   "homes": 104413227.13491644
+  },
+  {
+   "region": "_default",
+   "pop": 324600.8967957823,
+   "children": 97380.26903873468,
+   "homes": 14607.040355810203
+  }
+ ],
+ "dst_changes_inside_window": [],
+ "hand_checks": [
+  {
+   "name": "Children under 18",
+   "hand": 2402924833.8,
+   "sim": 2419336830.758792,
+   "hand_text": "2.40 B",
+   "sim_text": "2.42 B",
+   "how": "World Bank world population 8.14 B x world under-18 share 0.295",
+   "diff_pct": 0.6830008466322977
+  },
+  {
+   "name": "Delivery window",
+   "hand": 32.0,
+   "sim": 32.0,
+   "hand_text": "32.0 h",
+   "sim_text": "32.0 h",
+   "how": "UTC+14 (Kiribati) to UTC-11 (American Samoa) = 25 h, plus the 7 h local window",
+   "diff_pct": 0.0
+  },
+  {
+   "name": "Homes to visit",
+   "hand": 359803438.4637913,
+   "sim": 363736372.6831631,
+   "hand_text": "360 M",
+   "sim_text": "364 M",
+   "how": "Same household rules applied to national totals, no grid (tests the gridding, not the rules)",
+   "diff_pct": 1.0930785531577363
+  }
+ ]
+}

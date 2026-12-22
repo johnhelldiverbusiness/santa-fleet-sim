@@ -19,9 +19,12 @@ import { findPlaces, trackPlace } from './tracker.js';
 import { cacheKey, load as cacheLoad, save as cacheSave } from './result_cache.js';
 import { latLonToXYZ, inFront } from './geo.js';
 import { callSign, zulu, fmt } from './feed.js';
-import { createLive, createTrafficLayer, createHazardLayer, closuresFrom, stormCells, wxLine, hazardName, inRing } from './live.js';
+import { wmo, createLive, createTrafficLayer, createHazardLayer, closuresFrom, stormCells, wxLine, hazardName, inRing } from './live.js';
 import { chooseNight, drawNight, setNight, seedsOf, setSeeds } from './night.js';
-import { weatherHTML, airHTML, RAIN, overLimit } from './world_panel.js';
+import { boardRows, briefLines, homeForecast, sourceText, ceilText, visText, CLS } from './wx.js';
+import { createWinds } from './winds.js';
+import { windSampler } from './sim/engine.js';
+import { table, weatherHTML, airHTML, RAIN, overLimit } from './world_panel.js';
 import { initWindows } from './windows.js';
 import { planEscorts, escortAt, escortEvents, escortSign } from './escort.js';
 import { nearTraffic } from './advisory.js';
@@ -226,7 +229,7 @@ async function initGlobe() {
 
 // ---- which night this is (night.js), and the real world (live.js)
 let night = null, standardSeeds = null, realTraffic = [], trafficLayer = null, hazardLayer = null, windows = null, actualNote = '';
-const world = createLive({ onChange: (name) => { if (name === 'traffic') plotTraffic(); if (name === 'rain' && world.st.rain) globe?.setRain(world.st.rain.levels); if (name === 'hazards' || name === 'alerts') plotHazards(); if (name === 'space') plotSpace(); if (page === 13 || page === 14) renderWorld(); } });
+const world = createLive({ onChange: (name) => { if (name === 'traffic') plotTraffic(); if (name === 'rain' && world.st.rain) globe?.setRain(world.st.rain.levels); if (name === 'hazards' || name === 'alerts') plotHazards(); if (name === 'space') plotSpace(); if (name === 'weather') onWeather(); if (name === 'spot' && E && hud?.ledger()) renderHome(simMin()); if (page === 13 || page === 14) renderWorld(); } });
 const query = (k) => new URLSearchParams(location.search).get(k);
 const isChristmas = () => { const d = new Date(Date.now() + nowShift); return d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25); };
 function pickNight() {
@@ -247,7 +250,7 @@ async function withActualWeather(res) {
   const year = new Date(Date.now() + nowShift).getUTCFullYear(), w = await world.weather(res.bases, { year });
   if (!w?.places?.[0]?.hourly || world.st.error.weather) { actualNote = 'NO WEATHER DATA. STANDARD NIGHT'; return res; }
   sc.events.tonight.actual = closuresFrom(w.places, res.bases, year);
-  actualNote = 'ACTUAL WEATHER';
+  actualNote = `ACTUAL WEATHER${w.saved ? `, SAVED ${Math.max(1, Math.round((Date.now() / 1000 - w.as_of) / 3600))} H AGO` : w.source === 'MET NORWAY' ? ', MET NORWAY' : ''}`;
   return engine('run', sc);
 }
 // the long studies are about any night, not this one, so they keep the standard seeds and their saved results stay valid
@@ -264,7 +267,7 @@ function startWorld() {
   auroraLayer = createAuroraLayer(THREE, globe, inFront, COLOR ? [0x00aa00, 0x55ff55] : [0x555555, 0xaaaaaa]); auroraLayer.show(layerBox('aurora').checked);
   if (world.st.rain) globe.setRain(world.st.rain.levels); // asked for before there was a globe
   world.start(); if (!world.st.weather) world.weather(E.bases);
-  setInterval(() => { if (!document.hidden) plotTraffic(); if (page === 13 || page === 14) renderWorld(); }, 5000);
+  setInterval(() => { if (!document.hidden) plotTraffic(); if (page === 13 || page === 14) renderWorld(); renderWx(); }, 5000); askHome();
 }
 // ---- space weather: the aurora, the relay network under it, HF radio
 let auroraLayer = null, net = null, netKey = '', spaceSaid = '';
@@ -300,7 +303,7 @@ const deskHTML = (rows) => rows.map((x) => (x.cls ? `<span class="${x.cls}">${es
 let deskKey = '';
 function renderDesk(t) {
   if (page !== 1 || innerWidth < 640) return; const a = $('desk-status'), b = $('desk-next'), w = deskCols(innerWidth / scale), rows = (el) => Math.max(3, Math.floor(el.clientHeight / 14));
-  const h = homeR && { name: home.name, t: homeR.t, left: homeR.t == null ? 'MISSED' : homeR.t > t ? `T-${clockDiff(homeR.t - t)}` : 'DELIVERED' };
+  const h = homeR && { name: home.name, sky: homeSky().slice(10), t: homeR.t, left: homeR.t == null ? 'MISSED' : homeR.t > t ? `T-${clockDiff(homeR.t - t)}` : 'DELIVERED' };
   const left = deskHTML(counting(E, t) ? countdownRows(E, t, w, rows(a)) : statusRows(E, t, { st: fleetLayer.state, delivered: hud.ledger().deliveredBy(t), waiting: waiting(t).length, urgent: waiting(t).some((m) => m.alert), escorts, home: h }, w, rows(a)));
   const right = `<b>NEXT</b>\n${deskHTML(nextRows(E, t, { escorts, home: h, last: hud.ledger().tLast }, w, rows(b) - 1))}`, key = left + right; if (key === deskKey) return; deskKey = key; a.innerHTML = left; b.innerHTML = right;
 }
@@ -358,7 +361,7 @@ function showBrief(prev, then) {
 // ---- home, fighters, traffic advisories, radio, replay, wall display, morning report
 let home = (() => { try { return JSON.parse(localStorage.getItem('osn.home')); } catch { return null; } })(), homeR = null, escorts = [], marks = null, replay = null, wall = null, reported = false;
 const radio = createRadio({ bases: () => E?.bases || [] });
-function setHome(p) { home = p; try { if (p) localStorage.setItem('osn.home', JSON.stringify(p)); else localStorage.removeItem('osn.home'); } catch { /* storage blocked */ } hud.setNight(E, fleetLayer); renderEvents(); renderTrack(); renderHome(simMin()); }
+function setHome(p) { home = p; try { if (p) localStorage.setItem('osn.home', JSON.stringify(p)); else localStorage.removeItem('osn.home'); } catch { /* storage blocked */ } hud.setNight(E, fleetLayer); renderEvents(); renderTrack(); askHome(); renderHome(simMin()); }
 function homeEvents() {
   escorts = planEscorts(E); reported = false; advised.clear(); spaceSaid = '';
   homeR = home && result ? trackPlace(home, { data, homes: result.homes, routes, E }) : null; if (!homeR) return [];
@@ -369,10 +372,11 @@ function homeEvents() {
 const clockDiff = (d) => { const x = Math.max(0, Math.floor(Math.abs(d) * 60)); return `${pad2(Math.floor(x / 3600))}:${pad2(Math.floor(x / 60) % 60)}:${pad2(x % 60)}`; };
 function renderHome(t) {
   const el = $('home-line'); el.hidden = !homeR;
-  if (homeR) el.textContent = `HOME ${home.name.toUpperCase().slice(0, 16)}  ${homeR.t == null ? 'MISSED' : homeR.t > t ? `${homeR.who}  T-${clockDiff(homeR.t - t)}` : `DELIVERED ${zulu(E.time_base_utc, homeR.t).slice(7)}`}`;
+  if (homeR) el.textContent = `HOME ${home.name.toUpperCase().slice(0, 16)}  ${homeR.t == null ? 'MISSED' : homeR.t > t ? `${homeR.who}  T-${clockDiff(homeR.t - t)}` : `DELIVERED ${zulu(E.time_base_utc, homeR.t).slice(7)}`}${homeSky()}`;
   marks ??= createMarks(THREE, globe, inFront);
   marks.set(homeR && home, fighters(t));
 }
+const homeSky = () => { const f = homeR?.t != null && homeForecast(world.st.spot, Date.parse(E.time_base_utc) + homeR.t * 6e4); return f ? `\nFORECAST ${f}` : ''; };
 const fighters = (t) => escorts.map((e) => { const p = escortAt(e, E.reindeer.points, t); return p && { ...p, lon: p.lon + 0.6, label: escortSign(e).replace('HUNTER ', 'H') }; }).filter(Boolean);
 // one advisory for each tanker and aircraft; too fast a clock would only make false ones
 const advised = new Set();
@@ -442,7 +446,7 @@ function telephone(code) {
 function initScreens() {
   $('sites').innerHTML = SITES.map((s) => `<button data-site="${s.name}">${s.name}</button>`).join(''); $('sites').addEventListener('click', (e) => { const s = SITES.find((x) => x.name === e.target.dataset.site); if (s) pickSite(s); }); pickSite(site);
   $('sheet-prev').addEventListener('click', () => turnSheet(-1)); $('sheet-next').addEventListener('click', () => turnSheet(1)); $('sheet-go').addEventListener('click', () => { const obj = fleetLayer.jets.find((j) => j.kind === 'jet' && j.id === sheetId); selected = { kind: 'jet', obj }; setPage(1); showSelected(); const p = hud.posOf({ kind: 'jet', id: sheetId }, simMin()); if (p) hud.flyDir([...p], 1.9); });
-  $('b-tear').addEventListener('click', tear); $('cell-info').addEventListener('click', (e) => { const b = e.target.closest('[data-sheet]'); if (b) { sheetId = Number(b.dataset.sheet); setPage(16); renderSheet(simMin()); } });
+  $('wx-print').addEventListener('click', () => print()); $('wx-board').addEventListener('click', flyRow); $('b-tear').addEventListener('click', tear); $('cell-info').addEventListener('click', (e) => { const b = e.target.closest('[data-sheet]'); if (b) { sheetId = Number(b.dataset.sheet); setPage(16); renderSheet(simMin()); } });
   addEventListener('keydown', (e) => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.metaKey || e.ctrlKey || e.altKey || !$('auth').hidden) return; if (e.code === 'KeyR') setPage(page === 17 ? 1 : 17); if (e.code === 'KeyL') setPage(page === 18 ? 1 : 18); });
 }
 let mapKey = '', coast = null; const room = createRoom();
@@ -459,6 +463,27 @@ function renderWorld() {
   if (pressing()) return; const el = $(page === 14 ? 'air' : 'world'), d = globe.camera.position.clone().normalize(), ax = [0, 90].map((o) => latLonToXYZ(0, o, 1)), dot = (q) => d.x * q[0] + d.z * q[2];
   const h = page === 14 ? airHTML(world, E?.bases || [], realTraffic, { lat: (Math.asin(d.y) * 180) / Math.PI, lon: (Math.atan2(dot(ax[1]), dot(ax[0])) * 180) / Math.PI }) : weatherHTML(world, E?.bases || [], Date.now(), relays());
   if (worldShown !== h || !el.innerHTML) { worldShown = h; el.innerHTML = h; } headline();
+}
+// ---- the weather brief (screen 19), the base board (screen 20), wind at the jets' height, the forecast at home
+let briefSaid = false, homeAsked = '', windLayer = null, windAt = null, wxShown = '';
+function renderWx() {
+  if (page !== 19 && page !== 20 || !E || pressing()) return; const base = Date.parse(E.time_base_utc), B = E.bases;
+  const h = page === 19 ? briefLines(world, B, { night: { t0: base + launchT(E) * 6e4, t1: base + lastDown(E) * 6e4 }, nowMs: Date.now(), actual: !!sc.events.tonight.actual }).join('\n')
+    : table('Bases now', ['BASE', 'STATE', 'CEIL FT', 'VIS KM', 'WIND KT', 'SKY', 'IN 6 H'], boardRows(world, B, Date.now()).map(({ b, n, now, next }) => ({ at: b, cls: CLS[now], c: [b.code, now, ceilText(n), visText(n.visibility), `${String(Math.round(n.wind_direction_10m)).padStart(3, '0')}/${String(Math.round(n.wind_speed_10m)).padStart(2, '0')}G${String(Math.round(n.wind_gusts_10m)).padStart(2, '0')}`, wmo(n.weather_code), next] })), world.st.weather ? sourceText(world.st.weather) : world.st.error.weather || 'WAITING');
+  if (wxShown !== `${page}${h}`) { wxShown = `${page}${h}`; if (page === 19) $('wx-brief').textContent = h; else $('wx-board').innerHTML = h; } headline();
+}
+function onWeather() {
+  askHome(); renderWx(); if (briefSaid || !E || !hud?.ledger() || !world.st.weather || simMin() >= launchT(E)) return; briefSaid = true;
+  hud.note({ t: simMin(), level: 'info', kind: 'report', text: 'WEATHER BRIEF READY. SCREEN 19', target: null });
+}
+// home is asked for again whenever the weather at the bases is new, so at most every 15 minutes
+function askHome() {
+  if (query('live') === '0' || !home) { world.st.spot = null; homeAsked = ''; return; } const key = `${home.lat}|${home.lon}|${world.st.weather?.as_of}`; if (key === homeAsked) return;
+  if (!homeAsked.startsWith(`${home.lat}|${home.lon}|`)) world.st.spot = null; homeAsked = key; world.spot(home);
+}
+async function showWinds(on) {
+  if (on && !windAt) { windAt = windSampler(await getJSON('./data/winds.json')); windLayer = createWinds(globe, windAt, COLOR ? 0x55ffff : 0xffffff); windLayer.set(simMin()); }
+  windLayer?.show(layerBox('winds').checked); board?.draw(true);
 }
 // a line in these tables: go to that place or aircraft
 function flyRow(e) {
@@ -509,7 +534,7 @@ function tick() {
   if (!routeLayer || !fleetLayer || !result) return; // engine still running its first night
   hud?.update(tMin);
   routeLayer.update(tMin);
-  const rs = fleetLayer.update(tMin); (searchRing ??= createSearch(globe.scene))(fleetLayer.search(tMin));
+  const rs = fleetLayer.update(tMin); (searchRing ??= createSearch(globe.scene))(fleetLayer.search(tMin)); windLayer?.set(tMin);
   const ss = supportLayer ? supportLayer.update(tMin) : null;
   const now = performance.now();
   if (now - lastPanel < 100 || pressing()) return;
@@ -898,6 +923,7 @@ function applyLayer(cb) {
   else if (cb.name === 'airtraffic') trafficLayer?.show(cb.checked);
   else if (cb.name === 'hazards') hazardLayer?.show(cb.checked);
   else if (cb.name === 'aurora') auroraLayer?.show(cb.checked);
+  else if (cb.name === 'winds') showWinds(cb.checked);
   else globe.setLayer(cb.name, cb.checked);
   if (cb.name === 'heat') $('legend').hidden = !cb.checked;
 }
@@ -1325,7 +1351,7 @@ function setPage(n) {
   $('feed-list').scrollTop = $('feed-list').scrollHeight; $('panel').scrollTop = 0;
   $('b-screen').textContent = `SCREEN ${pad2(n)}`; headline();
   document.querySelectorAll('#goto button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.goto) === n)));
-  if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true); if (n === 13 || n === 14) renderWorld(); if (n === 15 && E) renderReport(simMin()); paperKey = ''; if (n > 15 && E && fleetLayer) { renderSheet(simMin()); renderRadarSite(simMin()); renderPaper(simMin()); }
+  if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true); if (n === 13 || n === 14) renderWorld(); renderWx(); if (n === 15 && E) renderReport(simMin()); paperKey = ''; if (n > 15 && E && fleetLayer) { renderSheet(simMin()); renderRadarSite(simMin()); renderPaper(simMin()); }
   windows?.restore(); deskKey = ''; if (n === 1 && E && fleetLayer && hud?.ledger()) renderDesk(simMin());
 }
 // each screen's title line: when its figures are for, and which part of it is showing
@@ -1358,7 +1384,7 @@ function buildPages() {
   document.querySelectorAll('#styles button').forEach((b) => { b.setAttribute('aria-pressed', String((b.dataset.style === 'color') === COLOR)); b.addEventListener('click', () => { if (b.getAttribute('aria-pressed') !== 'true') setStyle(b.dataset.style); }); });
   $('b-reboot').addEventListener('click', () => { warmUp(); startBoot({ replay: true }); });
   con = createConsole(cmdApi);
-  board = createBoard({ space: spaceLines, clocks: () => clocks(simMs, homeR && { name: home.name, off: homeR.off }), rain: () => layerBox('rain').checked && world.st.rain, hazards: () => (layerBox('hazards').checked ? world.hazards() : []), traffic: () => (layerBox('airtraffic').checked ? realTraffic : []), home: () => homeR && home, fighters, E: () => E, fleet: () => fleetLayer, simMin: () => simMin(), delivered: (t) => hud?.ledger()?.deliveredBy(t) || 0, waiting, ack });
+  board = createBoard({ winds: () => (windAt && layerBox('winds').checked ? { at: windAt, t: simMin() } : null), space: spaceLines, clocks: () => clocks(simMs, homeR && { name: home.name, off: homeR.off }), rain: () => layerBox('rain').checked && world.st.rain, hazards: () => (layerBox('hazards').checked ? world.hazards() : []), traffic: () => (layerBox('airtraffic').checked ? realTraffic : []), home: () => homeR && home, fighters, E: () => E, fleet: () => fleetLayer, simMin: () => simMin(), delivered: (t) => hud?.ledger()?.deliveredBy(t) || 0, waiting, ack });
   addEventListener('click', (e) => { const b = e.target.closest?.('[data-goto]'); if (b) setPage(Number(b.dataset.goto)); });
   addEventListener('keydown', (e) => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.metaKey || e.ctrlKey || e.altKey || !$('auth').hidden) return; if (e.code === 'KeyB') setPage(page === 11 ? 1 : 11); if (e.code === 'KeyM') setPage(page === 12 ? 1 : 12); if (e.code === 'KeyW') setPage(page === 13 ? 1 : 13); if (e.code === 'KeyA') setPage(page === 14 ? 1 : 14); });
   $('traffic').addEventListener('click', (e) => { if (e.target.dataset.ack) ack(e.target.dataset.ack); });
@@ -1581,6 +1607,8 @@ const cmdApi = {
   weather() { setPage(13); return null; }, air() { setPage(14); return null; }, windows() { windows.reset(); return 'WINDOWS PUT BACK'; },
   sheet({ n }) { if (n) { const j = fleetLayer.jets.find((x) => x.kind === 'jet' && x.id === n - 100); if (!j) return `SLEIGH ${n}: NOT IN TONIGHT'S FLEET`; sheetId = j.id; } else if (selected?.kind === 'jet') sheetId = selected.obj.id; con.close(); setPage(16); return null; },
   radar({ site: name }) { const s = name ? SITES.find((x) => x.name.startsWith(name)) : site; if (!s) return ['SITES', SITES.map((x) => x.name).join('  ')]; pickSite(s); con.close(); setPage(17); return null; },
+  forecast() { con.close(); setPage(19); return null; }, ceiling() { con.close(); setPage(20); return null; },
+  winds() { const cb = layerBox('winds'); cb.checked = !cb.checked; applyLayer(cb); return `WINDS ${cb.checked ? 'ON. 24 KM' : 'OFF'}`; },
   log() { con.close(); setPage(18); return null; }, tear, call: ({ base }) => telephone(base),
   board() { setPage(11); return null; }, polar() { setPage(11); board.setPolar(); return `POLAR ${board.polar ? 'ON' : 'OFF'}`; }, traffic() { setPage(12); return null; }, authorize() { con.close(); authorize(); return null; },
   ack() { const m = waiting(simMin()).at(-1); if (!m) return 'NOTHING TO ACKNOWLEDGE'; ack(m.key); return `ACKNOWLEDGED NR ${String(m.nr).padStart(4, '0')} ${m.subj}`; },
@@ -1588,7 +1616,7 @@ const cmdApi = {
   style({ name }) { setTimeout(() => setStyle(name), 300); return `STYLE ${name.toUpperCase()}. RELOADING.`; },
   monitor({ name }) { pickMonitor(name); return `Monitor: ${monitor === 'ega' ? 'WHITE' : monitor.toUpperCase()}`; }, page({ n }) { setPage(n); }, sound() { setSound(!speaker.on); return `Speaker ${speaker.on ? 'on' : 'off'}`; },
   async export() { await exportSummary(); return 'Printed to silent-night-mission-summary.png'; }, reboot() { con.close(); warmUp(); startBoot({ replay: true }); },
-  dir() { return ['1 GLOBE     2 TONIGHT   3 FEED      4 FLEET     5 EVENTS    6 LOGISTICS', '7 REALISM   8 LOOKUP    9 CHECKS   10 SETUP    11 BOARD    12 MESSAGES', '13 WEATHER   14 AIR       15 REPORT    16 AIRCRAFT  17 RADAR     18 LOG']; },
+  dir() { return ['1 GLOBE     2 TONIGHT   3 FEED      4 FLEET     5 EVENTS    6 LOGISTICS', '7 REALISM   8 LOOKUP    9 CHECKS   10 SETUP    11 BOARD    12 MESSAGES', '13 WEATHER   14 AIR       15 REPORT    16 AIRCRAFT  17 RADAR     18 LOG', '19 FORECAST  20 CEILING']; },
   ver: () => 'MISSION CONTROL SYSTEM  RELEASE 4.2', date: () => `Simulated date is ${zulu(E.time_base_utc, simMin()).slice(0, 6)}`,
 };
 const latLonDir = (p) => latLonToXYZ(p.lat, p.lon, 1);

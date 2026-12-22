@@ -71,7 +71,7 @@ export function rng(seed) {
 }
 
 // ---------------------------------------------------------------- winds (GFS grid, bilinear in space, linear in time)
-function windSampler(W) {
+export function windSampler(W) {
   if (!W) return null;
   const { nlat, nlon, lat0, lon0, dlat, dlon, t_min: T } = W;
   const at = (arr, ti, i, j) => arr[(ti * nlat + i) * nlon + (((j % nlon) + nlon) % nlon)];

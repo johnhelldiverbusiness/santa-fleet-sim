@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NORAD 427M</title>
+<meta name="description" content="A Christmas Eve simulation game with a 1980s look. Fiction: not made by, or connected with, NORAD or any government.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/ibm-ega-8x14.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" id="css" href="css/ega.css">
@@ -222,7 +223,8 @@
   </div>
   <div class="page" data-page="10" hidden>
     <h1>Setup</h1>
-    <section><h2>Map layers</h2><fieldset id="layers"><label><input type="checkbox" name="airtraffic" checked> Civil air traffic</label><label><input type="checkbox" name="rain" checked> Rain and snow</label><label><input type="checkbox" name="hazards" checked> Hazard areas</label><label><input type="checkbox" name="aurora" checked> Aurora</label><label><input type="checkbox" name="lights"> City lights</label><label><input type="checkbox" name="band" checked> Midnight band</label><label><input type="checkbox" name="window" checked> Window open</label><label><input type="checkbox" name="heat"> Homes heat map</label><label><input type="checkbox" name="routes"> Routes</label><label><input type="checkbox" name="jets" checked> Jets</label><label><input type="checkbox" name="tankers" checked> Tankers and tracks</label><label><input type="checkbox" name="bases" checked> Bases</label><label><input type="checkbox" name="reindeer" checked> Original sleigh</label><label><input type="checkbox" name="e25" checked> E-25 command</label><label><input type="checkbox" name="rq24"> RQ-24 scouts</label><label><input type="checkbox" name="tinsel"> Tinsel relays</label><label><input type="checkbox" name="hh28"> HH-28 rescue cover</label><label><input type="checkbox" name="basefuel"> Base fuel level</label><label><input type="checkbox" name="borders" checked> Borders</label></fieldset></section>
+    <p class="hint">SIMULATION. NOT MADE BY OR CONNECTED WITH NORAD OR ANY GOVERNMENT.</p>
+    <section><h2>Map layers</h2><fieldset id="layers"><label><input type="checkbox" name="airtraffic" checked> Civil air traffic</label><label><input type="checkbox" name="rain" checked> Rain and snow</label><label><input type="checkbox" name="hazards" checked> Hazard areas</label><label><input type="checkbox" name="aurora" checked> Aurora</label><label><input type="checkbox" name="winds"> Wind at 24 km</label><label><input type="checkbox" name="lights"> City lights</label><label><input type="checkbox" name="band" checked> Midnight band</label><label><input type="checkbox" name="window" checked> Window open</label><label><input type="checkbox" name="heat"> Homes heat map</label><label><input type="checkbox" name="routes"> Routes</label><label><input type="checkbox" name="jets" checked> Jets</label><label><input type="checkbox" name="tankers" checked> Tankers and tracks</label><label><input type="checkbox" name="bases" checked> Bases</label><label><input type="checkbox" name="reindeer" checked> Original sleigh</label><label><input type="checkbox" name="e25" checked> E-25 command</label><label><input type="checkbox" name="rq24"> RQ-24 scouts</label><label><input type="checkbox" name="tinsel"> Tinsel relays</label><label><input type="checkbox" name="hh28"> HH-28 rescue cover</label><label><input type="checkbox" name="basefuel"> Base fuel level</label><label><input type="checkbox" name="borders" checked> Borders</label></fieldset></section>
     <section><h2>Display and sound</h2>
       <div class="btn-row" id="styles" role="group" aria-label="Style"><span class="lbl">Style</span><button data-style="military">Military</button><button data-style="color">Color</button></div>
       <div class="btn-row" id="monitors" role="group" aria-label="Monitor"><span class="lbl">Monitor</span><button data-monitor="ega" aria-pressed="true">White</button><button data-monitor="green" aria-pressed="false">Green</button><button data-monitor="amber" aria-pressed="false">Amber</button></div>
@@ -270,12 +272,23 @@
     <div class="btn-row"><button id="b-tear">Tear off</button></div>
     <pre id="paper"></pre>
   </div>
+  <div class="page" data-page="19" hidden>
+    <h1>Weather brief</h1>
+    <div class="btn-row"><button id="wx-print">Print</button><button data-goto="20">Base board</button></div>
+    <pre id="wx-brief"></pre>
+  </div>
+  <div class="page" data-page="20" hidden>
+    <h1>Ceiling and visibility</h1>
+    <div class="btn-row"><button data-goto="19">Weather brief</button></div>
+    <div id="wx-board"></div>
+  </div>
   <div class="page" data-page="14" hidden>
     <h1>Air traffic</h1>
     <div id="air"></div>
   </div>
   <div class="page" data-page="13" hidden>
     <h1>Weather</h1>
+    <div class="btn-row"><button data-goto="19">Weather brief</button><button data-goto="20">Base board</button></div>
     <div id="world"></div>
   </div>
   <div class="page" data-page="12" hidden>

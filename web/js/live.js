@@ -2,6 +2,15 @@
 // Everything here is measured or forecast by someone else; the page only shows it, except on Christmas, when real
 // weather decides which bases close. Without serve.py or a connection the page works as before and says so.
 import { latLonToXYZ } from './geo.js';
+import { direct } from './direct.js';
+
+let server = null; // is there a serve.py? The first answer tells
+async function load(name, query, ms) {
+  if (server === false) return direct(name, query);
+  const r = await fetch(`../live/${name}${query}`, { signal: AbortSignal.timeout(ms) });
+  if (r.status === 404 || r.status === 405) { server = false; return direct(name, query); }
+  server = true; if (!r.ok) throw new Error('NO ANSWER'); return r.json();
+}
 
 const WMO = [[0, 'CLEAR'], [1, 'FAIR'], [2, 'PARTLY CLOUDY'], [3, 'OVERCAST'], [45, 'FOG'], [51, 'DRIZZLE'], [56, 'FREEZING DRIZZLE'], [61, 'RAIN'], [66, 'FREEZING RAIN'], [71, 'SNOW'], [80, 'SHOWERS'], [85, 'SNOW SHOWERS'], [95, 'THUNDERSTORM']];
 export const wmo = (c) => WMO.filter(([k]) => k <= c).at(-1)?.[1] || '-';
@@ -82,23 +91,26 @@ export function stormCells(st, nowMs = Date.now()) {
 
 export function createLive({ onChange }) {
   let bases = [], started = false;
-  const st = { traffic: null, hazards: null, space: null, weather: null, rain: null, alerts: null, error: {} };
+  const st = { traffic: null, hazards: null, space: null, weather: null, rain: null, alerts: null, spot: null, error: {} };
   let codes = [];
   const ask = async (name, query = '', ms = 25000) => {
     const asked = bases.map((b) => b.code);
     try {
-      const r = await fetch(`../live/${name}${query}`, { signal: AbortSignal.timeout(ms) });
-      if (!r.ok) throw new Error(r.status === 404 ? 'START THE PAGE WITH SERVE.PY' : 'NO ANSWER');
-      const d = await r.json(); if (name === 'rain') { d.levels = await decodeRain(d.png); delete d.png; d.storms = stormSystems(d.levels); } st[name] = d; if (name === 'weather') codes = asked; delete st.error[name];
-    } catch (e) { st.error[name] = /SERVE|ANSWER/.test(e.message) ? e.message : 'NO CONNECTION'; }
+      const d = await load(name, query, ms); if (name === 'rain') { d.levels = await decodeRain(d.png); delete d.png; d.storms = stormSystems(d.levels); } st[name] = d; if (name === 'weather') codes = asked; delete st.error[name];
+    } catch (e) { st.error[name] = /ONLINE|ANSWER/.test(e.message) ? e.message : 'NO CONNECTION'; }
     onChange(name); return st[name];
   };
-  const place = () => `?lat=${bases.map((b) => b.lat.toFixed(2)).join()}&lon=${bases.map((b) => b.lon.toFixed(2)).join()}`, day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), next = () => `&start=${day(0)}&end=${day(1)}`;
+  const place = () => `?lat=${bases.map((b) => b.lat.toFixed(2)).join()}&lon=${bases.map((b) => b.lon.toFixed(2)).join()}`, day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), next = () => {
+    const a = day(0), y = a.slice(0, 4), eve = a >= `${y}-12-20` && a <= `${y}-12-26`; // the same days serve.py asks for ahead of time (span)
+    return eve ? `&start=${a < `${y}-12-23` ? a : `${y}-12-23`}&end=${y}-12-26` : `&start=${a}&end=${day(1)}`;
+  };
   return {
     st, get started() { return started; },
     at: (code) => st.weather?.places[codes.indexOf(code)] || null, // weather at a base
     // hourly: { year } also asks for the hours of 23-26 December
-    async weather(list, hourly = null) { bases = list; return ask('weather', `${place()}${hourly ? `&start=${hourly.year}-12-23&end=${hourly.year}-12-26` : next()}`, hourly ? 9000 : 25000); },
+    async weather(list, hourly = null) { bases = list; return ask('weather', `${place()}${hourly ? `&start=${hourly.year}-12-23&end=${hourly.year}-12-26` : next()}`, 25000); },
+    // the forecast at one place, to a tenth of a degree (about 10 km)
+    spot: (p) => ask('spot', `?lat=${p.lat.toFixed(1)}&lon=${p.lon.toFixed(1)}${next()}`),
     prime: () => Promise.race([Promise.all([ask('rain', '', 6000), ask('hazards', '', 6000)]), new Promise((r) => setTimeout(r, 6500))]), // before the first plan
     start() {
       if (started) return; started = true;

@@ -6,7 +6,7 @@ export const HELP = [
   ['TRACK LISBON', 'delivery time at a town'], ['SHOW / HIDE JETS', 'map layers (LAYERS lists them)'], ['CAM ORBIT', 'FREE, ORBIT, FOLLOW, REFUEL or AUTO'],
   ['CLOSE FOB-MEX-1 6', 'order: close a base for 6 hours'], ['STORM FOB-MEX-1 6', 'order: close it for weather'], ['RECALL SLEIGH 214', 'order: send a jet home'],
   ['ORDERS / CANCEL', 'list orders / cancel the last'], ['STORMS', 'closures tonight'], ['MONITOR GREEN', 'WHITE, GREEN or AMBER'], ['STYLE COLOR', 'MILITARY or COLOR'], ['PAGE 3', 'same as the function keys'], ['HELP 4', 'notes on screen 4'],
-  ['NIGHT NEW', 'draw another night. NIGHT 214 plays number 214'], ['WEATHER', 'real storms and weather (key W)'], ['AIR', 'real air traffic (key A)'], ['WINDOWS', 'put all windows back'],
+  ['NIGHT NEW', 'draw another night. NIGHT 214 plays number 214'], ['WEATHER', 'real storms and weather (key W)'], ['FORECAST / CEILING', 'weather brief / every base green, yellow or red'], ['WINDS', 'wind barbs at 24 km, on or off'], ['AIR', 'real air traffic (key A)'], ['WINDOWS', 'put all windows back'],
   ['HOME LISBON', 'set home: countdown, alert. HOME OFF clears'], ['REPLAY', 'the night in 60 seconds'], ['REPORT / MAP', 'morning report / after action map'], ['SHEET SLEIGH 214', 'one jet: fuel, speed, level, next stop, crew'], ['RADAR THULE', 'what one real radar site can see'], ['CALL FOB-RUS-2', 'telephone a base'], ['LOG / TEAR', 'console printer / save the sheet and start a new one'], ['POLAR', 'war room map from above the pole, on or off'], ['ROOM', 'room sound, on or off'], ['WALL', 'rotating wall display, any key ends'], ['RADIO', 'alerts read aloud, on or off'], ['TELETYPE', 'urgent messages print on the globe, on or off'], ['BRIEF', 'what changed since your last watch'], ['OFF', 'switch the terminal off'],
   ['BOARD / TRAFFIC', 'war room board / message traffic (keys B, M)'], ['ACK', 'acknowledge the latest alert'], ['AUTHORIZE', 'launch authorization'],
   ['EXPORT, SOUND, REBOOT, CLS', ''],
@@ -16,9 +16,10 @@ export const NOTES = {
   2: ['Counts at the time shown.'], 4: ['Current layers. Fleet sized from tonight.'], 5: ['Click a line: go there. Orders replan the rest of the night.'], 6: ['Special fuel: SR-72S. Jet fuel: all others.'],
   7: ['Toggle a layer: the night is rerun.'], 1: ['Zoom in for weather and borders. Click any call sign.'], 8: ['Town, or 51.5, -0.1. SET HOME: countdown and alert.'], 9: ['Tonight against hand figures.'], 10: ['Visit share scales every country.'],
   11: ['Clocks: mission time. RELAY NET and HF: real space weather.', 'LERTCON 5 normal, 4 forecast, 3 closure or gap, 2 crew down, 1 missed.', 'Arch jet. Arch and bar tanker. Box base. X closed. Cross rescue. V fighters.', 'Dots civil traffic. Hatch rain, yellow heavy.', 'FUEL % of start. Click to zoom.'],
+  19: ['Real forecast. Limits: gust 50 KT, vis 400 M, thunderstorm, heavy snow.'], 20: ['RED: fog, under 1.6 KM or below limits.', 'YELLOW: under 1,000 FT or 5 KM, or gusts of 35 KT.', 'Ceiling estimated from temperature and dew point.'],
   16: ['Fuel is worked back from the plan.'], 17: ['Range: radio horizon for the height of the target.'], 18: ['TEAR OFF saves a text file.'], 12: ['O immediate, P priority, R routine.'], 13: ['Real reports, real time. Yellow: below limits.', 'Limits: gust 50 KT, vis 400 M, thunderstorm, heavy snow.', 'NASA, NOAA, NWS, GDACS, Open-Meteo (CC BY 4.0).'], 14: ['Real aircraft. OpenSky Network. Click: go there.'], 15: ['Interim until the last delivery.'],
 };
-export const LAYERS = { LIGHTS: 'lights', BAND: 'band', WINDOW: 'window', HEAT: 'heat', ROUTES: 'routes', JETS: 'jets', TANKERS: 'tankers', BASES: 'bases', SLEIGH: 'reindeer', COMMAND: 'e25', SCOUTS: 'rq24', RELAYS: 'tinsel', RESCUE: 'hh28', FUEL: 'basefuel', BORDERS: 'borders', TRAFFIC: 'airtraffic', RAIN: 'rain', HAZARDS: 'hazards', AURORA: 'aurora' };
+export const LAYERS = { LIGHTS: 'lights', BAND: 'band', WINDOW: 'window', HEAT: 'heat', ROUTES: 'routes', JETS: 'jets', TANKERS: 'tankers', BASES: 'bases', SLEIGH: 'reindeer', COMMAND: 'e25', SCOUTS: 'rq24', RELAYS: 'tinsel', RESCUE: 'hh28', FUEL: 'basefuel', BORDERS: 'borders', TRAFFIC: 'airtraffic', RAIN: 'rain', HAZARDS: 'hazards', AURORA: 'aurora', WINDS: 'winds' };
 const CAMS = ['FREE', 'ORBIT', 'FOLLOW', 'REFUEL', 'AUTO'], SPEEDS = [1, 10, 100, 1000, 10000];
 const KINDS = { SLEIGH: 'jet', MISTLETOE: 'tanker', POLARIS: 'e25', SNOWGLOBE: 'rq24', TINSEL: 'tinsel', GUARDIAN: 'hh28' };
 
@@ -45,6 +46,7 @@ export function parse(line) {
     }
     case 'SHEET': { const t = rest ? parseTarget(/^\d+$/.test(rest) ? `SLEIGH ${rest}` : rest) : null; return !t ? { cmd: 'SHEET' } : t.kind === 'jet' ? { cmd: 'SHEET', n: t.n } : { error: 'SHEET SLEIGH 214' }; }
     case 'CALL': { const t = rest && parseTarget(rest === 'NPHQ' || rest.startsWith('FOB-') ? rest : `FOB-${rest}`); return t && t.kind === 'base' ? { cmd: 'CALL', base: t.code } : { error: 'CALL FOB-RUS-2' }; }
+    case 'FORECAST': case 'CEILING': case 'WINDS': return { cmd: w };
     case 'RADAR': return { cmd: 'RADAR', site: rest };
     case 'LOG': case 'TEAR': case 'POLAR': case 'MAP': case 'ROOM': case 'LIVE': case 'PLAY': case 'PAUSE': case 'STORMS': case 'ORDERS': case 'CANCEL': case 'LAYERS': case 'EXPORT': case 'SOUND': case 'REBOOT': case 'CLS': case 'DIR': case 'VER': case 'DATE': case 'BOARD': case 'TRAFFIC': case 'ACK': case 'AUTHORIZE': case 'OFF': case 'BRIEF': case 'TELETYPE': case 'REPLAY': case 'REPORT': case 'WALL': case 'RADIO': case 'WEATHER': case 'AIR': case 'WINDOWS': return { cmd: w };
     case 'SPEED': { const n = Number(rest.replace(/[X,]/g, '')); return SPEEDS.includes(n) ? { cmd: 'SPEED', n } : { error: `SPEED is one of ${SPEEDS.join(', ')}` }; }
@@ -62,7 +64,7 @@ export function parse(line) {
     case 'RECALL': { const t = parseTarget(rest); return t.kind === 'jet' ? { cmd: 'RECALL', n: t.n } : need('jet, as in RECALL SLEIGH 214'); }
     case 'MONITOR': case 'MODE': return ['WHITE', 'GREY', 'GRAY', 'EGA', 'GREEN', 'AMBER'].includes(rest) ? { cmd: 'MONITOR', name: /^(WHITE|GR[EA]Y|EGA)$/.test(rest) ? 'ega' : rest.toLowerCase() } : { error: 'MONITOR IS WHITE, GREEN OR AMBER' };
     case 'STYLE': return ['MILITARY', 'COLOR', 'COLOUR'].includes(rest) ? { cmd: 'STYLE', name: rest === 'MILITARY' ? 'military' : 'color' } : { error: 'STYLE IS MILITARY OR COLOR' };
-    case 'PAGE': { const n = Number(rest); return n >= 1 && n <= 18 && Number.isInteger(n) ? { cmd: 'PAGE', n } : { error: 'PAGE is 1 to 18' }; }
+    case 'PAGE': { const n = Number(rest); return n >= 1 && n <= 20 && Number.isInteger(n) ? { cmd: 'PAGE', n } : { error: 'PAGE is 1 to 20' }; }
     default: return { error: 'COMMAND NOT RECOGNIZED. TYPE HELP' };
   }
 }

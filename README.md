@@ -1,5 +1,14 @@
 # Operation Silent Night — Santa Fleet Simulation
 
+**[Open it in your browser](https://johnhelldiverbusiness.github.io/santa-fleet-sim/)** (best on a computer; nothing to install)
+
+This is a Christmas simulation and fiction. It is not made by, endorsed by or connected with NORAD or any government, and
+nothing in it is classified. Data credits and licenses: [`CREDITS.md`](CREDITS.md).
+
+On the web page your browser asks the weather services directly (Open-Meteo, MET Norway, NOAA, NASA, GDACS). If you set a
+home, its position goes to the weather service rounded to 0.1 degree. Real air traffic and aviation hazard areas need the
+local server (`serve.py`), because their services do not answer to other web pages.
+
 A physics-grounded mission-planning tool that happens to be about Santa. Every tunable number lives in
 `scenario.json` (value, unit, note); every assumption, with its source and range, is in `ASSUMPTIONS.md`.
 
@@ -125,6 +134,8 @@ The setting is fiction; this project is not connected to NORAD. Details: `ASSUMP
 - **Room sound** (`ROOM`, off at first): hum, keyboards, a telephone now and then, all made in the browser.
 - **Tube**: white, green or amber phosphor, each with its own afterglow; brightness and contrast knobs under the glass; hum bar off at first (Setup).
 - **Map marks**: range rings and a data block (level, speed) on what you select; `POLAR` shows the War Room map from above the pole.
+- **Weather screens**: `FORECAST` the brief for every base with those likely to close, `CEILING` every base green, yellow or red, `WINDS` wind barbs at 24 km on both maps. With a home set, its line shows the forecast for the hour of delivery.
+- **Weather that does not answer**: `serve.py` fetches the base weather as it starts and keeps a copy in `data/raw/live`. If Open-Meteo fails it uses a copy under 3 hours old, then MET Norway, then an older copy (up to 4 days). Setup says which.
 - **Random nights only**: a jet may go silent (search area on the maps), a tanker run short, a child be awake. Never on 24-25 December. Settings: `events.tonight`.
 - **More screens**: `SHEET SLEIGH 214` one jet's status, `RADAR THULE` (key R) what one real site can see, `LOG` (key L) the console printer and `TEAR` to save it, `CALL FOB-RUS-2` to telephone a base.
 - `REPLAY`: the night in 60 seconds, then the stand-down and the morning report. `REPORT` (screen 15) prints on one page.

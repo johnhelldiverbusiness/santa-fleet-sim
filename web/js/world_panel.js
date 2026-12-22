@@ -10,8 +10,8 @@ export const overLimit = (n) => n.weather_code >= LIMITS.thunder || n.wind_gusts
 export const RAIN = ['NONE', 'LIGHT RAIN', 'RAIN', 'HEAVY RAIN', 'LIGHT SNOW', 'SNOW', 'HEAVY SNOW'];
 const kpWord = (k) => (k >= 5 ? 'STORM' : k >= 4 ? 'UNSETTLED' : 'QUIET');
 const EV = { TC: 'CYCLONE', VO: 'VOLCANO', FL: 'FLOOD', EQ: 'EARTHQUAKE' }, SQ = { 7500: 'UNLAWFUL INTERFERENCE', 7600: 'RADIO FAILURE', 7700: 'EMERGENCY' };
-const table = (title, head, rows, note = '') => `<section><h2>${title}</h2>${rows.length ? `<table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr${r.cls ? ` class="${r.cls}"` : ''}${r.at ? ` data-fly="${r.at.lat.toFixed(2)},${r.at.lon.toFixed(2)}"` : ''}${r.ac ? ` data-ac="${esc(r.ac)}"` : ''}>${r.c.map((c) => `<td>${c ?? ''}</td>`).join('')}</tr>`).join('')}</table>` : `<p class="hint">${note || 'NONE.'}</p>`}</section>`;
-const head = (world, k) => { const d = world.st[k], x = world.st.error[k]; return d ? `${z(d.as_of)}${d.stale || x ? ' (OLD)' : ''}` : x || 'WAITING'; };
+export const table = (title, head, rows, note = '') => `<section><h2>${title}</h2>${rows.length ? `<table><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr>${rows.map((r) => `<tr${r.cls ? ` class="${r.cls}"` : ''}${r.at ? ` data-fly="${r.at.lat.toFixed(2)},${r.at.lon.toFixed(2)}"` : ''}${r.ac ? ` data-ac="${esc(r.ac)}"` : ''}>${r.c.map((c) => `<td>${c ?? ''}</td>`).join('')}</tr>`).join('')}</table>` : `<p class="hint">${note || 'NONE.'}</p>`}</section>`;
+const head = (world, k) => { const d = world.st[k], x = world.st.error[k]; return d ? `${z(d.as_of)}${d.saved ? ' (SAVED)' : d.stale || x ? ' (OLD)' : ''}` : x || 'WAITING'; };
 const nearest = (p, bases) => bases.map((b) => [b, kmBetween(p, b)]).sort((a, b) => a[1] - b[1])[0];
 // the first hours below limits in the next 24: "HIGH WIND 2303Z"
 export function outlook(h, nowMs) {
@@ -32,7 +32,7 @@ export function weatherHTML(world, bases, nowMs = Date.now(), net = null) {
   const al = (A?.alerts || []).filter((x) => x.type !== 'EQ' || Date.parse(`${x.to}Z`) > nowMs - 2 * 864e5).sort((a, b) => 'TC VO FL EQ'.indexOf(a.type) - 'TC VO FL EQ'.indexOf(b.type));
   return table('Summary', ['', 'NOW', 'AS OF', 'FROM'], [
     { c: ['STORM SYSTEMS', R ? n0(R.storms.length) : '', head(world, 'rain'), 'NASA IMERG'] }, { c: ['CYCLONES', A ? n0(al.filter((x) => x.type === 'TC').length) : '', head(world, 'alerts'), 'GDACS'] },
-    { c: ['THUNDERSTORM AREAS', world.st.hazards ? n0((by.TS || []).length) : '', head(world, 'hazards'), 'NOAA AWC'] }, { c: ['BASES BELOW LIMITS', W ? `${rows.filter((r) => r.bad).length} OF ${rows.length}` : '', head(world, 'weather'), 'OPEN-METEO'] },
+    { c: ['THUNDERSTORM AREAS', world.st.hazards ? n0((by.TS || []).length) : '', head(world, 'hazards'), 'NOAA AWC'] }, { c: ['BASES BELOW LIMITS', W ? `${rows.filter((r) => r.bad).length} OF ${rows.length}` : '', head(world, 'weather'), W?.source || 'OPEN-METEO'] },
     { c: ['SPACE WEATHER', kp != null ? `KP ${kp.toFixed(1)} ${kpWord(kp)}` : '', head(world, 'space'), 'NOAA SWPC'] }])
     + (S ? table('Space weather', ['', 'NOW'], spaceRows(S, net, kp)) : '')
     + table('Storm systems', ['CENTER', 'TYPE', '1000 KM2', 'HEAVY', 'NEAREST BASE'], storms, head(world, 'rain'))

@@ -6,6 +6,7 @@ import { lertcon, boardLines, baseLines } from './ops.js';
 import { hhmmZ } from './feed.js';
 import { getJSON } from './net.js';
 import { at as ringAt } from './rings.js';
+import { barb } from './winds.js';
 
 const LAT0 = 84, LAT1 = -58, WORLD = { lon: 11, lat: (LAT0 + LAT1) / 2, k: 1 }, POLE = { lon: 0, lat: 90, k: 1 }, SOUTH = 148; // the polar plot: from above the North Pole, America at the bottom, out to 58 south
 // symbols, one character per pixel
@@ -35,7 +36,8 @@ export function createBoard(ctx) {
     cv.style.width = `${W}px`; cv.style.height = `${H}px`; stillKey = '';
   }
   function drawStill() {
-    const key = [view.lon.toFixed(2), view.lat.toFixed(2), view.k, polar, W, H, ink('lgrey'), !!lines, ctx.rain()?.as_of, ctx.hazards().length, ctx.hazards()[0]?.from].join();
+    const wind = ctx.winds?.();
+    const key = [view.lon.toFixed(2), view.lat.toFixed(2), view.k, polar, W, H, ink('lgrey'), !!lines, ctx.rain()?.as_of, ctx.hazards().length, ctx.hazards()[0]?.from, wind ? Math.round(wind.t / 60) : ''].join();
     if (key === stillKey) return; stillKey = key;
     const c = still.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
     const seg = (s, step = 1) => {
@@ -54,6 +56,14 @@ export function createBoard(ctx) {
       if (k) { c.fillStyle = ink(k % 3 === 0 ? 'yellow' : 'dgrey'); c.fillRect(x, y, 2, 1); }
     }
     c.fillStyle = ink('lgrey'); for (const h of ctx.hazards()) for (let i = 0; i + 1 < h.ring.length; i++) seg([h.ring[i][0], h.ring[i][1], h.ring[i + 1][0], h.ring[i + 1][1]], 3);
+    if (wind) { // a barb about every 30 pixels
+      c.fillStyle = ink('lgrey'); const s = px(), step = [2, 5, 10, 15, 20, 30].find((x) => x * s >= 30) || 30;
+      for (let lat = -50; lat <= 80; lat += step) for (let lon = -180; lon < 180; lon += step) {
+        if (polar && lat > 70 && lon % (step * 3)) continue; const [x, y] = xy(lat, lon); if (x < 0 || y < 0 || x > W || y > H) continue;
+        const [x1, y1] = xy(lat + 0.5, lon), l = Math.hypot(x1 - x, y1 - y) || 1, nx = (x1 - x) / l, ny = (y1 - y) / l, to = (e, n) => [x + 14 * (e * -ny + n * nx), y + 14 * (e * nx + n * ny)];
+        for (const [a, b, d, e] of barb(wind.at('uc', lat, lon, wind.t), wind.at('vc', lat, lon, wind.t), lat < 0)) linePixels(...to(a, b), ...to(d, e), (i, j) => c.fillRect(i, j, 1, 1));
+      }
+    }
     if (!lines) return;
     if (view.k > 2) lines.inland.forEach((s) => seg(s, 2));
     c.fillStyle = ink(view.k > 2 ? 'lgrey' : 'dgrey'); lines.coast.forEach((s) => seg(s));

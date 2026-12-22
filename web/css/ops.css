@@ -38,7 +38,7 @@ body.reduce-motion #board-alert.alarm span { animation: none; background: var(--
 .win[style*="height"]:not([style*="height: 0"]) { overflow: hidden; } #cell-info.win { overflow-y: auto; }
 #world table, #air table { white-space: nowrap; } #world tr[data-fly], #air tr[data-fly], #air tr[data-ac] { cursor: pointer; } #world tr[data-fly]:hover td, #air tr[data-fly]:hover td, #air tr[data-ac]:hover td { background: var(--dgrey); }
 @media (max-width: 1500px) { #m-done .long { display: none; } }
-#world .lvl-caution td, #air .lvl-caution td { color: var(--yellow); }
+#world .lvl-caution td, #air .lvl-caution td, #wx-board .lvl-caution td { color: var(--yellow); } #wx-board .lvl-warning td { color: var(--lred); }
 @media (max-width: 639px) { #panel, body.viewer #panel { width: 100%; } #board-bases { width: auto; } }
 #globe-wrap #feed.win { padding: 0 4px 4px 0; } /* room to take hold of beside the scroll bar */
 @media (min-width: 640px) { #app[data-page="13"] #panel { width: var(--panel, max(580px, 60%)); } } /* seven columns */
@@ -132,6 +132,7 @@ body.blank .blink { visibility: hidden; } #traffic .wait.blink { visibility: vis
 #b-polar { position: absolute; right: 0; top: 14px; z-index: 1; } #board-left.polar #board-text { display: none; }
 #app:not([data-page="1"]) #ring-lbl { display: none; }
 /* ---- aircraft sheet, radar station, console log */
-#sheet, #scope-text, #paper { white-space: pre-wrap; color: var(--lgrey); } #scope { display: block; width: 288px; max-width: 100%; image-rendering: pixelated; margin: 7px 0; } #paper { padding-left: 2ch; text-indent: -2ch; }
+#sheet, #scope-text, #paper, #wx-brief { white-space: pre-wrap; color: var(--lgrey); } #scope { display: block; width: 288px; max-width: 100%; image-rendering: pixelated; margin: 7px 0; } #paper { padding-left: 2ch; text-indent: -2ch; }
 #sites { flex-wrap: wrap; }
 #cell-info .lvl-caution { color: var(--yellow); }
+#wx-board td:first-child { white-space: nowrap; }

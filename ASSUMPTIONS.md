@@ -944,3 +944,11 @@ On 24 and 25 December (the viewer's date) the seeds are the standard ones.
   would hardly notice. It is reported, and does not change the delivery plan.
 - **A56 Clocks and watch**: the North Pole has no time zone, so its clock keeps Zulu. The briefing compares with a note of the last
   watch kept in this browser only. Outside Christmas each visit is a new night, so it then shows how the last night was left.
+- **A57 Second weather source**: MET Norway Locationforecast 2.0 (CC BY 4.0), used only when Open-Meteo fails and no copy is under 3
+  hours old. It has no visibility, so it never closes a base for that, and gusts only near Scandinavia: elsewhere a gust is taken as
+  1.5 times the mean wind, so closures from it are rougher. Its six-hour steps are repeated hour by hour; snow depth is 0.7 cm per mm.
+- **A58 Ceiling and base colors**: the ceiling is an estimate. Low cloud over more than half the sky: 125 m for each degree between
+  temperature and dew point; middle cloud: 10,000 ft; fog: 200 ft. RED is fog, under 1.6 km, below the
+  closing limits, or under 500 ft with under 5 km (never the estimated ceiling alone); YELLOW under 1,000 ft or 5 km, close to the FAA's flight categories, or gusts of 35 kt (ours).
+- **A59 Wind barbs**: GFS wind at 30 hPa (about 24 km) from the file the plan uses, not the wind of this minute.
+- **A60 Forecast at home**: the home town's position goes to the weather service rounded to 0.1 degree, and is not written to disk by serve.py.

@@ -18,7 +18,7 @@ export function statusRows(E, t, { st, delivered, waiting = 0, urgent = false, e
     row('JETS UP', `${st.deliver + st.quiet + st.refuel + st.transit + st.spare}/${E.totals.jets_scheduled}`, w), row('REFUELING', st.refuel, w), row('TANKERS UP', `${st.tAir}/${E.totals.tankers}`, w), row('RESCUE UP', up, w), row('BASES OPEN', `${E.bases.length - shut}/${E.bases.length}`, w, shut ? 'care' : ''),
     ...(L ? [row('FUEL LEFT', fmt.pct(sum((b) => b.special_series[k]) / Math.max(1, sum((b) => b.fuel.special.start_kg))), w)] : []), row('TO ACKNOWLEDGE', waiting, w, waiting ? `care${urgent ? ' blink' : ''}` : ''), gap,
     ...(p ? [row('SLEIGH 01', fmt.latlon(p.lat, p.lon).replace(/°/g, ''), w), row('ESCORT', esc ? escortSign(esc) : 'NONE', w), gap] : []),
-    ...(home ? [row('HOME', home.name.toUpperCase().slice(0, w - 5), w), row('', home.left, w, 'hi')] : [])], n);
+    ...(home ? [row('HOME', home.name.toUpperCase().slice(0, w - 5), w), row((home.sky || '').slice(0, Math.max(0, w - home.left.length - 1)), home.left, w, 'hi')] : [])], n);
 }
 // Only what the watch could know: the plan, forecasts already issued, rescues under way. Never a failure to come.
 export function nextRows(E, t, { escorts = [], home = null, last = null } = {}, w = 21, n = 12) {

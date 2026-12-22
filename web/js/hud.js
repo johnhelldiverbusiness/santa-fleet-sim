@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { buildLedger, buildFeed, zulu, hhmmZ, callSign, fmt } from './feed.js';
 import { latLonToXYZ } from './geo.js';
 import { COLOR } from './theme.js';
-import { ink, scale } from './ui.js';
+import { ink, scale, pressing } from './ui.js';
 import { speaker, setSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,7 +88,7 @@ export function createHud(ctx) {
     v.project(globe.camera);
     const el = globe.renderer.domElement;
     ret.hidden = hid || Math.abs(v.x) > 1 || Math.abs(v.y) > 1;
-    ret.style.transform = `translate(${Math.round(((v.x + 1) / 2) * el.clientWidth)}px, ${Math.round(((1 - v.y) / 2) * el.clientHeight)}px)`;
+    ret.style.transform = `translate(${el.offsetLeft + Math.round(((v.x + 1) / 2) * el.clientWidth)}px, ${el.offsetTop + Math.round(((1 - v.y) / 2) * el.clientHeight)}px)`;
     const n = nameOf(tg); if (retName.textContent !== n) retName.textContent = n;
   }
   // jump: move time to the event and the camera to what it is about
@@ -109,7 +109,7 @@ export function createHud(ctx) {
   const MAX = 300;
   function renderFeed(t) {
     const n = upTo(t);
-    if (n === st.shown) return;
+    if (n === st.shown || pressing()) return;
     if (n < st.shown || st.shown < 0 || n - st.shown > 60) {
       const a = Math.max(0, n - MAX);
       list.innerHTML = st.feed.slice(a, n).map((e, k) => li(e, a + k, false)).join('');
@@ -239,6 +239,7 @@ export function createHud(ctx) {
       label = s.kind === 'jet' ? callSign.jet(s.obj.id) : s.kind === 'tanker' ? callSign.tanker(s.obj.id) : s.kind === 'base' ? s.obj.code : callSign.spare(ctx.E(), tgt.id);
     }
     if (s?.kind === 'traffic') { centre = latLonToXYZ(s.obj.lat, s.obj.lon, 1); label = s.obj.a[0] || 'CIVIL'; }
+    $('radar-wrap').classList.toggle('idle', !centre);
     if (!centre) { $('radar-cap').textContent = 'NO TRACK'; return; }
     const c = new THREE.Vector3(...centre).normalize();
     const north = new THREE.Vector3(0, 1, 0).sub(c.clone().multiplyScalar(c.y)).normalize();

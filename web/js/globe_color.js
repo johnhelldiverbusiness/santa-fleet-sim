@@ -9,7 +9,7 @@ export const frag = /* glsl */ `
 uniform sampler2D dayMap, nightMap, heatMap, tzMap, rainMap;
 uniform vec3 sunDir;
 uniform float utcMin, twilight, bandHalf, winStart, winEnd;
-uniform float showLights, showBand, showWindow, showHeat, showRain;
+uniform float showLights, showBand, showWindow, showHeat, showRain, near;
 uniform vec2 texel;
 varying vec2 vUv;
 varying vec3 vPos;
@@ -32,7 +32,7 @@ void main() {
   float off = texture2D(tzMap, vec2(vUv.x, 1.0 - vUv.y)).r;
   float lm = mod(utcMin + off, 1440.0);
   float inWin = winStart > winEnd ? float(lm >= winStart || lm < winEnd) : float(lm >= winStart && lm < winEnd);
-  float dots = step(mod(p.y, 3.0), 0.5) * step(mod(p.x + 2.0 * mod(floor(p.y / 3.0), 2.0), 4.0), 0.5);
+  float gap = near > 0.5 ? 3.0 : 6.0, dots = step(mod(p.y, gap), 0.5) * step(mod(p.x + 3.0 * mod(floor(p.y / gap), 2.0), gap > 4.0 ? 6.0 : 4.0), 0.5);
   col = mix(col, vec3(0.0, 0.6667, 0.6667), inWin * showWindow * dots);
 
   // a light is a spot brighter than its surroundings (a blurred copy); bright desert and ice are not
@@ -52,6 +52,7 @@ void main() {
   col = mix(col, vec3(0.6667, 0.3333, 0.0), band * showBand * step(mod(p.x + p.y, 4.0), 0.5)); // brown hatching
   col = mix(col, vec3(1.0, 1.0, 0.3333), edge * showBand);                                   // yellow outline on the zone borders
   float rv = floor(texture2D(rainMap, vec2(vUv.x, 1.0 - vUv.y)).r * 255.0 / 40.0 + 0.5) * showRain;
+  if (near < 0.5 && rv != 3.0 && rv < 5.5) rv = 0.0; // from far away only what is heavy
   // satellite rain in the colours of an early weather radar: cyan, yellow, red; snow white
   if (rv > 3.5) col = mix(col, vec3(1.0), step(mod(p.x + p.y, rv > 4.5 ? 2.0 : 3.0), 0.5));
   else if (rv > 0.5) col = mix(col, rv > 2.5 ? vec3(1.0, 0.3333, 0.3333) : rv > 1.5 ? vec3(1.0, 1.0, 0.3333) : vec3(0.3333, 1.0, 1.0), step(mod(p.x + p.y, rv > 1.5 ? 2.0 : 3.0), 0.5));

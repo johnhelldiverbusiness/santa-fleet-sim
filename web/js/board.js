@@ -18,13 +18,13 @@ const latLon = (p) => { const r = Math.hypot(...p); return [(Math.asin(p[1] / r)
 export function createBoard(ctx) {
   const $ = (id) => document.getElementById(id), root = $('board'), cv = $('board-map'), g = cv.getContext('2d');
   const still = document.createElement('canvas'), text = document.createElement('canvas'), tx = text.getContext('2d', { willReadFrequently: true });
-  let lines = null, W = 0, H = 0, view = WORLD, stillKey = '', timer = null, last = 0, lastT = NaN, manual = null, hidden = null, plots = [];
+  let lines = null, W = 0, H = 0, view = WORLD, stillKey = '', timer = null, last = 0, lastT = NaN, manual = null, hidden = null, plots = [], rowsUnder = 11;
   getJSON('./data/borders.json').then((rings) => { lines = splitBorders(rings); stillKey = ''; draw(true); });
   const xy = (lat, lon) => { const s = (W / 360) * view.k; return [W / 2 + ((((lon - view.lon) % 360) + 540) % 360 - 180) * s, H / 2 - (lat - view.lat) * s]; };
 
   function size() {
     if (root.hidden) return;
-    const w = $('board-left').clientWidth, h = Math.min(Math.round((w * (LAT0 - LAT1)) / 360), Math.max(98, $('board-left').clientHeight - 12 * 14));
+    const w = $('board-left').clientWidth, h = Math.min(Math.round((w * (LAT0 - LAT1)) / 360), Math.max(70, $('board-left').clientHeight - 14 - rowsUnder * 14 - 2));
     if (w === W && h === H) return;
     W = w; H = h; for (const c of [cv, still, text]) { c.width = W; c.height = H; }
     cv.style.width = `${W}px`; cv.style.height = `${H}px`; stillKey = '';
@@ -93,8 +93,8 @@ export function createBoard(ctx) {
     // track numbers where there is room; the text is cut to whole pixels, since a canvas would smooth it
     tx.clearRect(0, 0, W, H); tx.font = '14px "IBM EGA"'; tx.textBaseline = 'top';
     const words = [], clear = ([x, y], w) => !words.some((b) => x < b[2] && x + w > b[0] && y < b[3] && y + 14 > b[1]);
-    for (const p of plots) {
-      const w = p.label.length * 8, spots = [[p.x + 5, p.y - 7], [p.x - 5 - w, p.y - 7], [p.x - (w >> 1), p.y + 5], [p.x - (w >> 1), p.y - 19]];
+    for (const p of [...plots.filter((q) => q.must), ...plots.filter((q) => !q.must)]) {
+      const w = p.label.length * 8, spots = [[p.x + 5, p.y - 7], [p.x - 5 - w, p.y - 7], [p.x - (w >> 1), p.y + 5], [p.x - (w >> 1), p.y - 19], ...(p.must ? [[p.x + 5, p.y - 21], [p.x + 5, p.y + 7], [p.x - 5 - w, p.y - 21], [p.x - 5 - w, p.y + 7], [p.x + 5, p.y - 35], [p.x + 5, p.y + 21]] : [])];
       const pad = view.k > 2 ? 0 : 10, s = spots.find(([x, y]) => free([x - pad, y - pad / 2, x + w + pad, y + 14 + pad / 2])) || (p.must ? spots.find((q) => clear(q, w)) || spots[0] : null);
       if (!s) continue;
       used.push([s[0], s[1], s[0] + w, s[1] + 14]); words.push(used.at(-1)); g.fillStyle = '#000'; g.fillRect(s[0], s[1] + 1, w, 12); tx.fillStyle = ink(p.color); tx.fillText(p.label, s[0], s[1]);
@@ -115,9 +115,10 @@ export function createBoard(ctx) {
     plot(t);
     $('board-zoom').hidden = view === WORLD;
     const cols = Math.floor(W / 8), con = lertcon(E, t), st = ctx.fleet().state;
-    $('board-clocks').innerHTML = ctx.clocks().map((c) => `<span>${c.name}<br><b>${c.time}</b> ${c.day}</span>`).join('');
+    $('board-clocks').innerHTML = ctx.clocks().map((c) => `<span>${c.name}<br><b>${c.time}</b><i class="day"> ${c.day}</i></span>`).join('');
     $('board-con').innerHTML = `<b class="c${con.level}">LERTCON ${con.level}</b>  ${con.why}`;
-    $('board-text').textContent = [...boardLines(E, t, { jets: ['deliver', 'quiet', 'refuel', 'transit', 'spare'].reduce((a, k) => a + st[k], 0), tankers: st.tAir, station: st.tStation, delivered: ctx.delivered(t) }, cols), ...ctx.space(cols)].join('\n');
+    const under = [...boardLines(E, t, { jets: ['deliver', 'quiet', 'refuel', 'transit', 'spare'].reduce((a, k) => a + st[k], 0), tankers: st.tAir, station: st.tStation, delivered: ctx.delivered(t) }, cols), ...ctx.space(cols)]; $('board-text').textContent = under.join('\n');
+    if (under.length + 3 !== rowsUnder) { rowsUnder = under.length + 3; size(); plot(t); }
     const rows = Math.max(3, Math.floor($('board-bases').clientHeight / 14) - 1), B = baseLines(E, t), show = B.length > rows ? B.slice(0, rows - 1) : B;
     $('board-bases').innerHTML = `<b>BASE       ST  FUEL ACFT</b>\n${show.map((b) => (b.st === 'OPN' ? b.text : `<span class="${b.st}">${b.text}</span>`)).join('\n')}${show.length < B.length ? `\n+${B.length - show.length} MORE, ALL ${B.slice(show.length).every((b) => b.st === 'OPN') ? 'OPEN' : 'LISTED AT F4'}` : ''}`;
     const w = ctx.waiting(t), m = w.at(-1), el = $('board-alert');
@@ -133,5 +134,5 @@ export function createBoard(ctx) {
   $('board-ack').addEventListener('click', () => ctx.ack($('board-alert').dataset.key));
   addEventListener('monitor', () => { stillKey = ''; draw(true); });
   whenScaled(() => requestAnimationFrame(() => draw(true)));
-  return { draw, tick: () => { if (ctx.simMin() !== lastT) draw(); }, get view() { return view; }, get plots() { return plots; } };
+  return { draw, tick: () => { if (ctx.simMin() !== lastT) draw(); }, focus(lat, lon) { manual = { lat, lon, k: 5 }; draw(true); }, get view() { return view; }, get plots() { return plots; } };
 }

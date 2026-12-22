@@ -9,7 +9,7 @@ import { createHud } from './hud.js';
 import * as THREE from 'three';
 import { startBoot } from './boot.js';
 import { speaker, setSound } from './sound.js';
-import { BAR, initScreen, setMonitor, monitor, keepCP437, placeTip, pixelate, legend, cycler, CH } from './ui.js';
+import { BAR, initScreen, setMonitor, monitor, keepCP437, placeTip, pixelate, legend, cycler, CH, deskCols, scale, pressing } from './ui.js';
 import { COLOR, setStyle } from './theme.js';
 import { createBoard } from './board.js';
 import { buildTraffic, messageLines, checklist, authCodes, dtg } from './ops.js';
@@ -28,6 +28,9 @@ import { nearTraffic } from './advisory.js';
 import { createRadio } from './radio.js';
 import { morningReport } from './report.js';
 import { createMarks } from './marks.js';
+import { statusRows, nextRows, lastDown, standDownLines } from './desk.js';
+import { initLinks } from './links.js';
+import { initTube, warmUp, switchOff, repaint } from './tube.js';
 import { createAuroraLayer, relayNet, hf } from './space.js';
 import { createTeletype, COLS } from './teletype.js';
 import { clocks, briefing, AWAY_MS } from './watch.js';
@@ -63,9 +66,10 @@ function engine(type, scn, progress) {
 }
 
 async function main() {
-  initScreen(); keepCP437(document.body);
+  initScreen(); initTube(); keepCP437(document.body);
   setMonitor(new URLSearchParams(location.search).get('monitor') || localStorage.getItem('osn.monitor') || 'ega');
-  booting = startBoot({ mode: new URLSearchParams(location.search).get('boot') });
+  const bootMode = new URLSearchParams(location.search).get('boot'); if (bootMode !== '0' && !sessionStorage.getItem('osn.skip')) warmUp();
+  booting = startBoot({ mode: bootMode });
   if (booting.gate) { $('auth-text').textContent = 'TOP SECRET NOFORN\n\nLOADING'; gate(true); }
   const num = (x) => Number(x).toLocaleString('en-US');
   const FACT = { records: (d) => `${num(d.meta.count)} RECORDS  ${d.meta.zones.length - 1} TIME ZONES`, routes: ([a, b]) => `${num(a.cols.lat.length)} DELIVERY POINTS  ${num(b.cols.lat.length)} RELEASE LANE POINTS`,
@@ -134,6 +138,9 @@ function recompute() {
   renderTopCountries();
   renderHandChecks();
   renderChecks();
+  // the clock runs until the last aircraft is down
+  const end = Date.parse(data.meta.time_base_utc) + (lastDown(E) + 30) * 60e3; if (t1 && end > t1) { t1 = end; $('t-slider').max = Math.round((t1 - t0) / 60e3); }
+  endT = null; stoodDown = false; deskKey = '';
   hud?.setNight(E, fleetLayer);
   renderEvents(); renderTrack();
 }
@@ -173,7 +180,7 @@ async function initGlobe() {
     const on = new Set(q.get('layers').split(','));
     document.querySelectorAll('#layers input').forEach((cb) => { cb.checked = on.has(cb.name); });
   }
-  if (COLOR && !q.get('layers')) for (const n of ['lights', 'routes', 'rq24']) layerBox(n).checked = true;
+  if (COLOR && !q.get('layers')) for (const n of ['lights', 'rq24']) layerBox(n).checked = true;
   document.querySelectorAll('#layers input').forEach((cb) => {
     applyLayer(cb);
     cb.addEventListener('change', () => applyLayer(cb));
@@ -259,7 +266,7 @@ function relays() {
 function plotSpace() { const a = world.st.space?.aurora; if (a && auroraLayer) { auroraLayer.set(a); globe.realAurora(); } }
 function spaceLines(cols) {
   const S = world.st.space, n = relays(); if (!S || !n) return [];
-  const h = hf(S.scales), z = `${new Date(S.as_of * 1000).toISOString().slice(11, 16)}Z`, row = (a, b, c, d) => `${a.padEnd(17)}${b.padStart(12)}  ${c.padEnd(16)}${d.padStart(7)}`.slice(0, cols);
+  const h = hf(S.scales), z = `${new Date(S.as_of * 1000).toISOString().slice(11, 16)}Z`, row = (a, b, c, d) => `${a.padEnd(17)}${b.padStart(12)}  ${c.padEnd(cols < 54 ? 13 : 16)}${d.padStart(7)}`.slice(0, cols);
   return [S.aurora && row('RELAY NET', `${n.total - n.degraded}`, `OF ${n.total}`, z), S.scales && row('HF RADIO', h.day, `POLAR ${h.polar}`, z)].filter(Boolean);
 }
 // told once for each change, in the feed
@@ -279,6 +286,44 @@ function runTeletype(t) {
   for (const m of messages()) if (m.t >= from && m.t <= t && (m.prec === 'O' || m.ack) && !printed.has(m.key)) { printed.add(m.key); teletype.print(messageLines(m, E.time_base_utc, COLS)); }
 }
 function toggleTeletype() { const on = !ttPref(); try { localStorage.setItem('osn.teletype', on ? '1' : '0'); } catch { /* storage blocked */ } teletype?.set(on); $('b-teletype').setAttribute('aria-pressed', String(on)); return `TELETYPE ${on ? 'ON' : 'OFF'}`; }
+// ---- the columns beside the globe
+const deskHTML = (rows) => rows.map((x) => (x.cls ? `<span class="${x.cls}">${esc(x.text)}</span>` : esc(x.text))).join('\n');
+let deskKey = '';
+function renderDesk(t) {
+  if (page !== 1 || innerWidth < 640) return; const a = $('desk-status'), b = $('desk-next'), w = deskCols(innerWidth / scale), rows = (el) => Math.max(3, Math.floor(el.clientHeight / 14));
+  const h = homeR && { name: home.name, t: homeR.t, left: homeR.t == null ? 'MISSED' : homeR.t > t ? `T-${clockDiff(homeR.t - t)}` : 'DELIVERED' };
+  const left = deskHTML(statusRows(E, t, { st: fleetLayer.state, delivered: hud.ledger().deliveredBy(t), waiting: waiting(t).length, escorts, home: h }, w, rows(a)));
+  const right = `<b>NEXT</b>\n${deskHTML(nextRows(E, t, { escorts, home: h, last: hud.ledger().tLast }, w, rows(b) - 1))}`, key = left + right; if (key === deskKey) return; deskKey = key; a.innerHTML = left; b.innerHTML = right;
+}
+// ---- links: any call sign, base, sector or track in the text
+function openRef(ref) {
+  if (!E || !fleetLayer) return; const t = simMin(); let sel = null, at = null;
+  if (ref.kind === 'reindeer') { sel = { kind: 'reindeer', obj: { kind: 'reindeer' } }; const p = fleetLayer.state.reindeer; if (p) at = [...p]; }
+  else if (ref.kind === 'hunter') { const p = fighters(t).find((f) => f.label === `H${pad2(ref.n)}`) || escorts[ref.n - 1]?.site; if (p) at = latLonDir(p); }
+  else if (ref.kind === 'track') { const k = E.tracks.find((x) => x.name.toUpperCase() === ref.name); if (k) at = latLonDir(k); }
+  else if (ref.kind === 'sector') { const x = E.sectors[ref.n - 1]; if (!x) return; const o = fleetLayer.jets.find((j) => j.kind === 'jet' && j.id === x.jet); if (o) sel = { kind: 'jet', obj: o }; at = [x.n0, x.n1].map((n) => latLonDir({ lat: routes.cols.lat[n], lon: routes.cols.lon[n] }))[t < x.t_end ? 0 : 1]; }
+  else { sel = resolve(ref); if (sel) at = hud.posOf(hud.asTarget(sel), t) || (sel.obj.home != null ? latLonDir(E.bases[sel.obj.home]) : null); } // on the ground: its home base
+  if (sel) { selected = sel; } if (!at && !sel) return;
+  if (page === 11 && at) { const n = Math.hypot(...at); board.focus((Math.asin(at[1] / n) * 180) / Math.PI, (Math.atan2(-at[2], at[0]) * 180) / Math.PI); return; }
+  if (page === 12 || page === 11) setPage(1); if (sel) showSelected(); if (at) hud.flyDir(at, 1.9);
+}
+// ---- the end of the night: the last delivery, everyone home, stand down
+let endT = null, stoodDown = false;
+function runEnding(t) {
+  const from = endT; endT = t; if (!playing || replay || from === null || t <= from || t - from > 90) return;
+  const last = hud.ledger().tLast; if (from < last && t >= last && page === 1) { hud.setCam('free'); hud.flyDir(globe.camera.position.clone().normalize().toArray(), 3.75); } // back out, to see them all come home
+  if (!stoodDown && from < lastDown(E) && t >= lastDown(E)) standDown();
+}
+async function standDown() {
+  stoodDown = true; if (!live) setPlaying(false); if (wall) { hud.note({ t: simMin(), level: 'info', kind: 'report', text: 'STAND DOWN', target: null }); return; }
+  const L = hud.ledger(), lines = ['TOP SECRET NOFORN', '', ...standDownLines(E, { delivered: L.deliveredBy(Infinity), last: L.tLast })], out = $('sd-text'), b = $('b-sd'), quick = document.body.classList.contains('reduce-motion');
+  cover('standdown', true); b.hidden = true; out.textContent = ''; speaker.bell(); let hurry = quick;
+  const key = (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; e.preventDefault(); e.stopImmediatePropagation(); if (!['Enter', 'Escape', ' '].includes(e.key) || e.repeat) return; if (b.hidden) hurry = true; else done(); };
+  const done = () => { removeEventListener('keydown', key, true); b.onclick = null; cover('standdown', false); setPage(15); };
+  addEventListener('keydown', key, true); b.onclick = done;
+  for (const l of lines) { out.textContent += `${l}\n`; if (!hurry) { if (l) speaker.head(); await new Promise((r) => setTimeout(r, l ? 220 : 90)); } }
+  b.hidden = false; b.focus();
+}
 // ---- the watch: where it was left, and the briefing on return
 let lastWatch = (() => { try { return JSON.parse(localStorage.getItem('osn.watch')); } catch { return null; } })(), hiddenAt = null;
 const nightName = () => (night.n ? `NIGHT ${night.n}` : night.mode === 'actual' ? `CHRISTMAS ${new Date(Date.parse(E.time_base_utc)).getUTCFullYear()}` : 'STANDARD NIGHT');
@@ -328,10 +373,10 @@ function advise(t) {
   for (const h of nearTraffic(air, realTraffic)) { const key = `${h.id}|${h.x.a[0]}`; if (advised.has(key)) continue; advised.add(key); hud.note({ t, level: 'caution', kind: 'traffic', text: `TRAFFIC ${callSign.tanker(h.id)}, ${h.x.a[0] || 'CIVIL'} ${(h.km / 1.852).toFixed(0)} NM, ${Math.round(h.m / 30.48) * 100} FT`, target: { kind: 'tanker', id: h.id } }); }
 }
 function startReplay() {
-  const a = Math.min(...E.sectors.map((x) => x.t_depart)), b = hud.ledger().tLast + 5, ms = (m) => Date.parse(data.meta.time_base_utc) + m * 6e4;
+  const a = Math.min(...E.sectors.map((x) => x.t_depart)), b = lastDown(E) + 1, ms = (m) => Date.parse(data.meta.time_base_utc) + m * 6e4;
   setPage(1); live = false; simMs = ms(a); setSpeed(b - a); replay = { end: b }; setPlaying(true); // b - a minutes in 60 seconds
 }
-function endReplay() { replay = null; setPlaying(false); setSpeed(val(sc, 'globe.default_speed')); setPage(15); }
+function endReplay() { replay = null; setPlaying(false); setSpeed(val(sc, 'globe.default_speed')); standDown(); }
 function startWall() {
   if (wall) return; const order = [1, 11, 13, 14, 12]; let k = 0; const was = page;
   con?.close(); document.body.classList.add('wall'); setPage(order[0]); document.documentElement.requestFullscreen?.().catch(() => {});
@@ -350,7 +395,7 @@ function plotTraffic() { realTraffic = world.aircraft(); trafficLayer?.set(realT
 function plotHazards() { hazardLayer?.set(world.hazards(), (world.st.alerts?.alerts || []).filter((x) => x.type === 'TC')); }
 let worldShown = '';
 function renderWorld() {
-  const el = $(page === 14 ? 'air' : 'world'), d = globe.camera.position.clone().normalize(), ax = [0, 90].map((o) => latLonToXYZ(0, o, 1)), dot = (q) => d.x * q[0] + d.z * q[2];
+  if (pressing()) return; const el = $(page === 14 ? 'air' : 'world'), d = globe.camera.position.clone().normalize(), ax = [0, 90].map((o) => latLonToXYZ(0, o, 1)), dot = (q) => d.x * q[0] + d.z * q[2];
   const h = page === 14 ? airHTML(world, E?.bases || [], realTraffic, { lat: (Math.asin(d.y) * 180) / Math.PI, lon: (Math.atan2(dot(ax[1]), dot(ax[0])) * 180) / Math.PI }) : weatherHTML(world, E?.bases || [], Date.now(), relays());
   if (worldShown !== h || !el.innerHTML) { worldShown = h; el.innerHTML = h; } headline();
 }
@@ -406,10 +451,10 @@ function tick() {
   const rs = fleetLayer.update(tMin);
   const ss = supportLayer ? supportLayer.update(tMin) : null;
   const now = performance.now();
-  if (now - lastPanel < 100) return;
+  if (now - lastPanel < 100 || pressing()) return;
   lastPanel = now;
   board?.tick(); renderTraffic();
-  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin); renderHome(tMin); advise(tMin); adviseSpace(tMin); renderReport(tMin); runTeletype(tMin);
+  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin); renderHome(tMin); advise(tMin); adviseSpace(tMin); renderReport(tMin); runTeletype(tMin); renderDesk(tMin); runEnding(tMin);
   if (replay && tMin >= replay.end) endReplay();
   renderRoutesNow(tMin, rs);
   renderDashboardNow(tMin);
@@ -685,7 +730,7 @@ function renderRoutesNow(tMin, rs) {
 }
 
 // a click card: name and type, then one short line per fact. Rows without a value are left out.
-const CARD_CLOSE = '<button class="close" aria-label="Close" onclick="this.parentElement.hidden=true">X</button>';
+const CARD_CLOSE = '<button class="close" aria-label="Close" data-close>X</button>';
 const card = (name, type, rows) => `<b>${name}</b>${type ? ` ${type}` : ''}${CARD_CLOSE}<br>${rows.filter((r) => r && r[1] !== '' && r[1] != null).map(([k, v]) => `<span class="k">${k}</span> ${v}`).join('<br>')}`;
 const pos1 = (o) => `${Math.abs(o.lat).toFixed(1)}${o.lat >= 0 ? 'N' : 'S'} ${Math.abs(o.lon).toFixed(1)}${o.lon >= 0 ? 'E' : 'W'}`;
 const span = (a, b) => `${zulu(E.time_base_utc, a).slice(7)}-${zulu(E.time_base_utc, b).slice(7)}`;
@@ -696,7 +741,10 @@ const brief = (it) => (it ? it.label
   .replace(/^out of the mission, returning to (.*)/, 'ABORTED, RTB $1').replace(/^diverting to (\S+), .*/, 'DIVERTING $1')
   .replace(/^(spare )?returning to (.*)/, 'RTB $2').replace(/^refueling to get home/, 'REFUELING, THEN RTB').replace(/^refueling at track (.*)/, 'REFUELING, TRACK $1')
   .replace(/^repositioning (.*)/, 'FERRY $1').replace(/^spare from \S+ for (sector.*)/, 'EN ROUTE, $1').replace(/^spare covering (.*)/, 'DELIVERING, $1').replace(/^outbound to (.*)/, 'OUTBOUND, $1') : 'ON GROUND').toUpperCase();
+// closing a card also lets go of what it was about: its marker and its radar go too
+function closeCard() { $('cell-info').hidden = true; selected = null; lastPick = null; }
 function showSelected() {
+  lastPick = null;
   const { kind, obj } = selected, t = simMin(), el = $('cell-info'), B = E.bases;
   el.hidden = false;
   if (kind === 'spare') { el.innerHTML = showSpare(obj, t); return; }
@@ -1208,6 +1256,7 @@ async function exportSummary() {
 let page = 1;
 function setPage(n) {
   page = n;
+  if ($('app').dataset.page !== String(n)) repaint($('app'));
   $('app').dataset.page = n; $('panel').hidden = n === 1 || n === 11; $('board').hidden = n !== 11;
   document.querySelectorAll('.page').forEach((p) => { p.hidden = Number(p.dataset.page) !== n; });
   document.querySelectorAll('#fkeys button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.page) === n)));
@@ -1216,7 +1265,7 @@ function setPage(n) {
   $('b-screen').textContent = `SCREEN ${pad2(n)}`; headline();
   document.querySelectorAll('#goto button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.goto) === n)));
   if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true); if (n === 13 || n === 14) renderWorld(); if (n === 15 && E) renderReport(simMin());
-  windows?.restore();
+  windows?.restore(); deskKey = ''; if (n === 1 && E && fleetLayer && hud?.ledger()) renderDesk(simMin());
 }
 // each screen's title line: when its figures are for, and which part of it is showing
 function headline() {
@@ -1246,7 +1295,7 @@ function buildPages() {
   pickMonitor(monitor);
   $('panel').addEventListener('scroll', headline);
   document.querySelectorAll('#styles button').forEach((b) => { b.setAttribute('aria-pressed', String((b.dataset.style === 'color') === COLOR)); b.addEventListener('click', () => { if (b.getAttribute('aria-pressed') !== 'true') setStyle(b.dataset.style); }); });
-  $('b-reboot').addEventListener('click', () => { startBoot({ replay: true }); });
+  $('b-reboot').addEventListener('click', () => { warmUp(); startBoot({ replay: true }); });
   con = createConsole(cmdApi);
   board = createBoard({ space: spaceLines, clocks: () => clocks(simMs, homeR && { name: home.name, off: homeR.off }), rain: () => layerBox('rain').checked && world.st.rain, hazards: () => (layerBox('hazards').checked ? world.hazards() : []), traffic: () => (layerBox('airtraffic').checked ? realTraffic : []), home: () => homeR && home, fighters, E: () => E, fleet: () => fleetLayer, simMin: () => simMin(), delivered: (t) => hud?.ledger()?.deliveredBy(t) || 0, waiting, ack });
   addEventListener('click', (e) => { const b = e.target.closest?.('[data-goto]'); if (b) setPage(Number(b.dataset.goto)); });
@@ -1263,7 +1312,9 @@ function buildPages() {
   $('tr-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) track(found[Number(li.dataset.k)]); });
   $('tr-card').addEventListener('click', (e) => { const w = e.target.dataset.go; if (w) goTracked(w); });
   const q = Number(new URLSearchParams(location.search).get('page')); setPage(q >= 1 && q <= 15 ? q : 1);
-  $('b-replay').addEventListener('click', startReplay); $('b-wall').addEventListener('click', startWall); $('b-print').addEventListener('click', () => print()); $('b-radio').addEventListener('click', toggleRadio); $('b-teletype').addEventListener('click', toggleTeletype); $('b-teletype').setAttribute('aria-pressed', String(ttPref()));
+  $('b-replay').addEventListener('click', startReplay); $('b-wall').addEventListener('click', startWall); $('b-print').addEventListener('click', () => print()); initLinks({ known: (c) => !!E?.bases.some((b) => b.code === c), open: openRef }); $('b-off').addEventListener('click', () => cmdApi.off());
+  $('cell-info').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeCard(); }); $('tt-close').addEventListener('click', () => teletype?.dismiss());
+  addEventListener('keydown', (e) => { if (e.key !== 'Escape' || e.defaultPrevented || e.target.id === 'cmd-in' || !$('auth').hidden) return; if (!$('cell-info').hidden) closeCard(); else teletype?.dismiss(); }); $('b-radio').addEventListener('click', toggleRadio); $('b-teletype').addEventListener('click', toggleTeletype); $('b-teletype').setAttribute('aria-pressed', String(ttPref()));
   $('home-row').addEventListener('click', (e) => { if (e.target.dataset.home) setHome(e.target.dataset.home === 'set' ? tracked?.p || null : null); }); for (const id of ['world', 'air']) $(id).addEventListener('click', flyRow); windows = initWindows();
   $('b-windows').addEventListener('click', () => windows.reset());
 }
@@ -1462,6 +1513,7 @@ const cmdApi = {
     const x = await searchTown(town); if (!x) return `${town}: NOT FOUND`; setHome(x.place); return $('home-line').textContent;
   },
   replay() { con.close(); startReplay(); return null; }, report() { setPage(15); return null; }, wall() { startWall(); return null; }, radio: () => toggleRadio(), teletype: () => toggleTeletype(),
+  off() { con.close(); setPlaying(false); saveWatch(); switchOff(); return null; },
   brief() { if (!lastWatch) return 'NO PREVIOUS WATCH'; const p = playing, l = live; con.close(); setPlaying(false); showBrief(lastWatch, () => { if (l) goLive(); else setPlaying(p); }); return null; },
   weather() { setPage(13); return null; }, air() { setPage(14); return null; }, windows() { windows.reset(); return 'WINDOWS PUT BACK'; },
   board() { setPage(11); return null; }, traffic() { setPage(12); return null; }, authorize() { con.close(); authorize(); return null; },
@@ -1469,7 +1521,7 @@ const cmdApi = {
   storms() { return E.closures.length ? E.closures.map((c) => `${E.bases[c.base].code.padEnd(11)}${zulu(E.time_base_utc, c.t0)} to ${zulu(E.time_base_utc, c.t1)} ${c.cause === 'storm' ? 'STORM' : 'ORDER'}`) : 'No bases closed tonight'; },
   style({ name }) { setTimeout(() => setStyle(name), 300); return `STYLE ${name.toUpperCase()}. RELOADING.`; },
   monitor({ name }) { pickMonitor(name); return `Monitor: ${monitor === 'ega' ? 'GREY' : monitor.toUpperCase()}`; }, page({ n }) { setPage(n); }, sound() { setSound(!speaker.on); return `Speaker ${speaker.on ? 'on' : 'off'}`; },
-  async export() { await exportSummary(); return 'Printed to silent-night-mission-summary.png'; }, reboot() { con.close(); startBoot({ replay: true }); },
+  async export() { await exportSummary(); return 'Printed to silent-night-mission-summary.png'; }, reboot() { con.close(); warmUp(); startBoot({ replay: true }); },
   dir() { return ['1 GLOBE     2 TONIGHT   3 FEED      4 FLEET     5 EVENTS    6 LOGISTICS', '7 REALISM   8 LOOKUP    9 CHECKS   10 SETUP    11 BOARD    12 MESSAGES', '13 WEATHER   14 AIR       15 REPORT']; },
   ver: () => 'MISSION CONTROL SYSTEM  RELEASE 4.2', date: () => `Simulated date is ${zulu(E.time_base_utc, simMin()).slice(0, 6)}`,
 };

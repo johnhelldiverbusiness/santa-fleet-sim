@@ -137,6 +137,7 @@ export function createTrafficLayer(THREE, globe, inFront, color) {
 // outlines of the hazard areas in force, and a ring round each tropical cyclone
 export function createHazardLayer(THREE, globe, colorOf) {
   const g = new THREE.Group(); globe.scene.add(g);
+  globe.onFrame(() => { const near = globe.camera.position.length() < 2.7; for (const o of g.children) o.material.color.setHex(near ? o.userData.color : 0x555555); }); // quiet from far away
   return {
     show(on) { g.visible = on; },
     set(hazards, cyclones) {
@@ -145,7 +146,7 @@ export function createHazardLayer(THREE, globe, colorOf) {
         for (let i = 0; i + 1 < ring.length; i++) { const [x0, y0] = ring[i], [x1, y1] = ring[i + 1], dx = ((x1 - x0 + 540) % 360) - 180, n = Math.max(1, Math.ceil(Math.hypot(dx, y1 - y0) / 2)); for (let k = 0; k < n; k++) a.push(...latLonToXYZ(y0 + ((y1 - y0) * k) / n, x0 + (dx * k) / n, 1.002), ...latLonToXYZ(y0 + ((y1 - y0) * (k + 1)) / n, x0 + (dx * (k + 1)) / n, 1.002)); } };
       for (const h of hazards) if (h.ring.length > 2) add(colorOf(h.hazard), h.ring);
       for (const c of cyclones) add(colorOf('TC'), Array.from({ length: 25 }, (_, k) => { const t = (k * Math.PI) / 12; return [c.lon + (3 * Math.cos(t)) / Math.max(0.2, Math.cos((c.lat * Math.PI) / 180)), c.lat + 3 * Math.sin(t)]; }));
-      for (const [c, a] of by) { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g.add(new THREE.LineSegments(q, new THREE.LineBasicMaterial({ color: c }))); }
+      for (const [c, a] of by) { const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); const o = new THREE.LineSegments(q, new THREE.LineBasicMaterial({ color: c })); o.userData.color = c; g.add(o); }
     },
   };
 }

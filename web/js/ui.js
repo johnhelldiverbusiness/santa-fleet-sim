@@ -6,12 +6,23 @@ import { COLOR } from './theme.js';
 // the largest whole scale that still leaves EGA's 80 x 25 characters (640 x 350); phones get 1:1
 export const gridScale = (w, h) => Math.max(1, Math.floor(Math.min(w / 640, h / 350)));
 export const gridSize = (w, h) => { const s = gridScale(w, h); return { scale: s, cols: Math.floor(w / s / 8), rows: Math.floor(h / s / 14) }; };
+export const deskCols = (w) => (w >= 760 ? 24 : 20); // characters in the columns beside the globe
+// Text is redrawn several times a second. While the mouse button is down on it nothing is, or the button that was pressed
+// would be gone before it is let go and the click lost. Dragging the time bar or the globe does not count.
+let down = false;
+export const pressing = () => down;
+if (globalThis.addEventListener) {
+  addEventListener('pointerdown', (e) => { down = !e.target.closest?.('canvas, input'); }, true);
+  const up = () => setTimeout(() => { down = false; }, 0); // the click itself comes right after
+  for (const n of ['pointerup', 'pointercancel', 'blur']) addEventListener(n, up, true);
+  addEventListener('pointermove', (e) => { if (down && !e.buttons) down = false; }, true);
+}
 export let scale = 1;
 const onScale = [];
 export function initScreen() {
   const set = () => {
     scale = gridScale(innerWidth, innerHeight);
-    document.documentElement.style.setProperty('--s', scale);
+    document.documentElement.style.setProperty('--s', scale); document.documentElement.style.setProperty('--col', `${deskCols(innerWidth / scale) * 8 + 8}px`);
     onScale.forEach((f) => f(scale));
   };
   const tube = document.createElement('div'); tube.id = 'tube'; tube.className = 'flicker'; tube.setAttribute('aria-hidden', 'true');

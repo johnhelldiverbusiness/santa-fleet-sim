@@ -3,7 +3,7 @@
 // layout is kept for the next visit. On a phone everything stays where it is.
 import { scale } from './ui.js';
 
-const KEY = 'osn.windows', FLOAT = { feed: [160, 48], 'cell-info': [160, 28], 'radar-wrap': [66, 80], 'refuel-cam': [120, 80], legend: [80, 28], teletype: [160, 48], 'refuel-info': [120, 28] };
+const KEY = 'osn.windows2', FLOAT = { feed: [160, 48], 'cell-info': [160, 28], 'radar-wrap': [66, 80], 'refuel-cam': [120, 80], legend: [80, 28], teletype: [160, 48], 'refuel-info': [120, 28] };
 const ANYWHERE = new Set(['radar-wrap', 'refuel-cam', 'legend']), EDGE = 3, CORNER = 9;
 const wide = () => innerWidth >= 640;
 let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* storage blocked or damaged */ }
@@ -27,6 +27,7 @@ function floating(el, min) {
     if (!wide() || !el.closest('#globe-wrap, #view-wrap')) return '';
     const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale, w = r.width / scale, h = r.height / scale;
     if (e.target.closest('button, a, input')) return '';
+    if (el.querySelector('.close') && x > w - 40 && y < 16) return ''; // a near miss of the X does not take hold of the window
     if (x > w - CORNER && y > h - CORNER) return 'se';
     const s = (y < EDGE ? 'n' : y > h - EDGE ? 's' : '') + (x < EDGE ? 'w' : x > w - EDGE ? 'e' : '');
     return s || (ANYWHERE.has(id) || y < 16 ? 'move' : '');

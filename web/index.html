@@ -18,6 +18,7 @@
 <div id="boot" aria-live="off"><pre id="boot-text"></pre><div id="boot-box" hidden><div class="bb-class">TOP SECRET NOFORN</div><canvas id="boot-mark" width="64" height="64" aria-hidden="true"></canvas><div class="bb-name">NORAD</div><div class="bb-prog">SILENT NIGHT</div><div class="bb-row"><span>Release 4.2</span><span>427M / 07</span></div><div id="boot-status">Loading</div></div></div>
 <form id="auth" hidden autocomplete="off"><pre id="auth-text"></pre><div>MISSION COMMANDER  CODE A <input id="auth-a" maxlength="4" aria-label="Code A" spellcheck="false"></div><div>LAUNCH OFFICER     CODE B <input id="auth-b" maxlength="4" aria-label="Code B" spellcheck="false" disabled></div><pre id="auth-msg" role="status"></pre><button type="submit" hidden></button></form>
 <div id="brief" hidden><pre id="brief-text"></pre><button id="b-watch">Assume watch</button></div>
+<div id="standdown" hidden><pre id="sd-text"></pre><button id="b-sd" hidden>Morning report</button></div>
 <div id="banner" role="banner"><span>NORAD CMC</span><span>TOP SECRET NOFORN</span><span id="b-screen"></span></div>
 <div id="status-row"><span id="m-clock">-</span><span id="goto"><button data-goto="11" title="Key B">War room</button> <button data-goto="12" title="Key M">Messages</button> <button data-goto="13" title="Key W">Weather</button> <button data-goto="14" title="Key A">Air</button></span><span id="m-done"></span></div>
 <main id="app" data-page="1">
@@ -27,9 +28,10 @@
     <div id="reticle" hidden aria-hidden="true"><i></i><span></span></div>
     <div id="cam-modes" role="group" aria-label="Camera"><button data-cam="free" aria-pressed="true" title="Key 0: drag to turn">Free</button><button data-cam="orbit" aria-pressed="false" title="Key 1: slow orbit">Orbit</button><button data-cam="follow" aria-pressed="false" title="Key 2: follow the selected aircraft">Follow</button><button data-cam="refuel" aria-pressed="false" title="Key 3: close-up of a refueling">Refuel</button><button class="narrow" data-goto="11" title="Key B">Board</button><button class="narrow" data-goto="12" title="Key M">Messages</button><button class="narrow" data-goto="13">Weather</button><button class="narrow" data-goto="14">Air</button></div>
     <section id="feed" aria-label="Alert feed"><header><span>ALERT FEED</span><span id="feed-count"></span></header><ol id="feed-list"></ol></section>
-    <div id="radar-wrap"><canvas id="radar" width="96" height="96" aria-label="Radar around the selected aircraft"></canvas><div class="cap" id="radar-cap">NO TRACK</div></div>
+    <div id="radar-wrap" class="idle"><canvas id="radar" width="96" height="96" aria-label="Radar around the selected aircraft"></canvas><div class="cap" id="radar-cap">NO TRACK</div></div>
     <div id="refuel-cam" hidden><canvas id="refuel-canvas"></canvas><div class="cap" id="refuel-cap"></div></div>
-    <section id="teletype" hidden aria-label="Teletype"><header><span>TELETYPE</span></header><pre id="tt-out"></pre></section>
+    <section id="teletype" hidden aria-label="Teletype"><header><span>TELETYPE</span><button id="tt-close" class="close" aria-label="Close">X</button></header><pre id="tt-out"></pre></section>
+    <pre id="desk-status" aria-label="Status"></pre><pre id="desk-next" aria-label="Next"></pre>
     <div id="home-line" hidden></div>
     <div id="legend" aria-label="Heat map legend" hidden><div>Homes per cell</div><div id="legend-ramp"></div></div>
     <div id="cell-info" hidden></div>
@@ -230,7 +232,7 @@
         <button id="fx-sound" aria-pressed="false" title="PC speaker">Speaker</button></div>
       <div class="btn-row"><span class="lbl">Alerts</span><button id="b-teletype" aria-pressed="true" title="Urgent messages print on the globe">Teletype</button><button id="b-radio" aria-pressed="false" title="Alerts read aloud">Radio</button></div>
       <div class="btn-row"><span class="lbl">Show</span><button id="b-replay">Replay 60 sec</button><button id="b-wall">Wall display</button><button data-goto="15">Morning report</button></div>
-      <div class="btn-row"><span class="lbl">Boot</span><button id="b-reboot">Run</button></div>
+      <div class="btn-row"><span class="lbl">Power</span><button id="b-reboot">Restart</button><button id="b-off">Off</button></div>
       <div class="btn-row"><span class="lbl">Windows</span><button id="b-windows">Put back</button></div></section>
     <section><h2>Scenario</h2>
       <div class="actions"><button id="b-save">Save scenario</button><label class="file-btn"><input type="file" id="b-load" accept="application/json,.json"> Load scenario</label><button id="b-reset">Reset</button><button id="b-export">Print summary (PNG)</button></div>

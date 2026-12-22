@@ -7,14 +7,14 @@ export const HELP = [
   ['CLOSE FOB-MEX-1 6', 'order: close a base for 6 hours'], ['STORM FOB-MEX-1 6', 'order: close it for weather'], ['RECALL SLEIGH 214', 'order: send a jet home'],
   ['ORDERS / CANCEL', 'list orders / cancel the last'], ['STORMS', 'closures tonight'], ['MONITOR GREEN', 'GREY, GREEN or AMBER'], ['STYLE COLOR', 'MILITARY or COLOR'], ['PAGE 3', 'same as the function keys'], ['HELP 4', 'notes on screen 4'],
   ['NIGHT NEW', 'draw another night. NIGHT 214 plays number 214'], ['WEATHER', 'real storms and weather (key W)'], ['AIR', 'real air traffic (key A)'], ['WINDOWS', 'put all windows back'],
-  ['HOME LISBON', 'set home: countdown, alert. HOME OFF clears'], ['REPLAY', 'the night in 60 seconds'], ['REPORT', 'morning report'], ['WALL', 'rotating wall display, any key ends'], ['RADIO', 'alerts read aloud, on or off'], ['TELETYPE', 'urgent messages print on the globe, on or off'], ['BRIEF', 'what changed since your last watch'],
+  ['HOME LISBON', 'set home: countdown, alert. HOME OFF clears'], ['REPLAY', 'the night in 60 seconds'], ['REPORT', 'morning report'], ['WALL', 'rotating wall display, any key ends'], ['RADIO', 'alerts read aloud, on or off'], ['TELETYPE', 'urgent messages print on the globe, on or off'], ['BRIEF', 'what changed since your last watch'], ['OFF', 'switch the terminal off'],
   ['BOARD / TRAFFIC', 'war room board / message traffic (keys B, M)'], ['ACK', 'acknowledge the latest alert'], ['AUTHORIZE', 'launch authorization'],
   ['EXPORT, SOUND, REBOOT, CLS', ''],
 ];
 // HELP n: the notes that belong to a screen
 export const NOTES = {
   2: ['Counts at the time shown.'], 4: ['Current layers. Fleet sized from tonight.'], 5: ['Click a line: go there. Orders replan the rest of the night.'], 6: ['Special fuel: SR-72S. Jet fuel: all others.'],
-  7: ['Toggle a layer: the night is rerun.'], 8: ['Town, or 51.5, -0.1. SET HOME: countdown and alert.'], 9: ['Tonight against hand figures.'], 10: ['Visit share scales every country.'],
+  7: ['Toggle a layer: the night is rerun.'], 1: ['Zoom in for weather and borders. Click any call sign.'], 8: ['Town, or 51.5, -0.1. SET HOME: countdown and alert.'], 9: ['Tonight against hand figures.'], 10: ['Visit share scales every country.'],
   11: ['Clocks: mission time. RELAY NET and HF: real space weather.', 'LERTCON 5 normal, 4 forecast, 3 closure or gap, 2 crew down, 1 missed.', 'Arch jet. Arch and bar tanker. Box base. X closed. Cross rescue. V fighters.', 'Dots civil traffic. Hatch rain, yellow heavy.', 'FUEL % of start. Click to zoom.'],
   12: ['O immediate, P priority, R routine.'], 13: ['Real reports, real time. Yellow: below limits.', 'Limits: gust 50 KT, vis 400 M, thunderstorm, heavy snow.', 'NASA, NOAA, NWS, GDACS, Open-Meteo (CC BY 4.0).'], 14: ['Real aircraft. OpenSky Network. Click: go there.'], 15: ['Interim until the last delivery.'],
 };
@@ -43,7 +43,7 @@ export function parse(line) {
       if (!m || +m[2] > 23 || +(m[3] || 0) > 59) return { error: 'INVALID TIME. TIME 23:00Z' };
       return { cmd: 'TIME', day: m[1] ? +m[1] : null, min: +m[2] * 60 + +(m[3] || 0) };
     }
-    case 'LIVE': case 'PLAY': case 'PAUSE': case 'STORMS': case 'ORDERS': case 'CANCEL': case 'LAYERS': case 'EXPORT': case 'SOUND': case 'REBOOT': case 'CLS': case 'DIR': case 'VER': case 'DATE': case 'BOARD': case 'TRAFFIC': case 'ACK': case 'AUTHORIZE': case 'BRIEF': case 'TELETYPE': case 'REPLAY': case 'REPORT': case 'WALL': case 'RADIO': case 'WEATHER': case 'AIR': case 'WINDOWS': return { cmd: w };
+    case 'LIVE': case 'PLAY': case 'PAUSE': case 'STORMS': case 'ORDERS': case 'CANCEL': case 'LAYERS': case 'EXPORT': case 'SOUND': case 'REBOOT': case 'CLS': case 'DIR': case 'VER': case 'DATE': case 'BOARD': case 'TRAFFIC': case 'ACK': case 'AUTHORIZE': case 'OFF': case 'BRIEF': case 'TELETYPE': case 'REPLAY': case 'REPORT': case 'WALL': case 'RADIO': case 'WEATHER': case 'AIR': case 'WINDOWS': return { cmd: w };
     case 'SPEED': { const n = Number(rest.replace(/[X,]/g, '')); return SPEEDS.includes(n) ? { cmd: 'SPEED', n } : { error: `SPEED is one of ${SPEEDS.join(', ')}` }; }
     case 'NIGHT': { const n = Number(rest); return !rest ? { cmd: 'NIGHT', n: null } : rest === 'NEW' ? { cmd: 'NIGHT', n: 0 } : Number.isInteger(n) && n > 0 && n < 1e6 ? { cmd: 'NIGHT', n } : { error: 'NIGHT NEW, or NIGHT and a number' }; }
     case 'HOME': return { cmd: 'HOME', town: rest };

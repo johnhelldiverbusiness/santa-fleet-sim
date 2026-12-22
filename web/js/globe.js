@@ -11,6 +11,7 @@ import { subsolarPoint } from './sun.js';
 import { hhmmToMin } from './timewindow.js';
 import { getJSON } from './net.js';
 
+export const DETAIL = 2.7; // nearer than this the map shows weather, hazards and borders in full
 const vert = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vPos;
@@ -24,7 +25,7 @@ const frag = /* glsl */ `
 uniform sampler2D nightMap, heatMap, tzMap, rainMap;
 uniform vec3 sunDir;
 uniform float utcMin, twilight, bandHalf, winStart, winEnd;
-uniform float showLights, showBand, showWindow, showHeat, showRain;
+uniform float showLights, showBand, showWindow, showHeat, showRain, near;
 uniform vec2 texel;
 varying vec2 vUv;
 varying vec3 vPos;
@@ -50,7 +51,8 @@ void main() {
   col = mix(col, dim, inWin * showWindow * dots * (1.0 - showHeat));
   float rv = floor(texture2D(rainMap, vec2(vUv.x, 1.0 - vUv.y)).r * 255.0 / 40.0 + 0.5) * showRain;
   // satellite rain: hatched light and moderate, solid yellow dots heavy; snow the same in white dots
-  if (rv > 3.5) col = mix(col, vec3(1.0), step(mod(p.x + 2.0 * mod(p.y, 2.0), 4.0), 0.5) * step(mod(p.y, rv > 4.5 ? 1.0 : 2.0), 0.5));
+  if (near < 0.5) { if (rv == 3.0 || rv > 5.5) col = mix(col, dim, step(mod(p.x - p.y, 4.0), 0.5)); } // from far away: only what is heavy, and quietly
+  else if (rv > 3.5) col = mix(col, vec3(1.0), step(mod(p.x + 2.0 * mod(p.y, 2.0), 4.0), 0.5) * step(mod(p.y, rv > 4.5 ? 1.0 : 2.0), 0.5));
   else if (rv > 2.5) col = mix(col, vec3(1.0, 1.0, 0.3333), step(mod(p.x + p.y, 2.0), 0.5));
   else if (rv > 0.5) col = mix(col, rv > 1.5 ? mid : dim, step(mod(p.x - p.y, rv > 1.5 ? 3.0 : 4.0), 0.5));
   // town lights, off unless asked for: a spot brighter than its surroundings
@@ -77,7 +79,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 200);
-  camera.position.set(...latLonToXYZ(25, 10, 4.2));
+  camera.position.set(...latLonToXYZ(25, 10, 3.75));
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.minDistance = 1.15;
@@ -122,7 +124,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
     winStart: { value: hhmmToMin(dw.local_start.value) },
     winEnd: { value: hhmmToMin(dw.local_end.value) },
     texel: { value: new THREE.Vector2(1 / n_cols, 1 / n_rows) },
-    showLights: { value: 0 }, showBand: { value: 1 }, showWindow: { value: 1 }, showHeat: { value: 0 },
+    showLights: { value: 0 }, showBand: { value: 1 }, showWindow: { value: 1 }, showHeat: { value: 0 }, near: { value: 0 },
   };
   const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128),
     new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: COLOR ? colorFrag : frag }));
@@ -132,12 +134,12 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
   // the edge of the Earth: one thin line
   if (!COLOR) scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.004, 192, 96), new THREE.MeshBasicMaterial({ color: 0xaaaaaa, side: THREE.BackSide })));
 
-  const borders = new THREE.Group();
-  scene.add(borders);
+  const borders = new THREE.Group(), inland = new THREE.Group();
+  scene.add(borders); borders.add(inland);
   getJSON('./data/borders.json').then((rings) => {
     const { coast: c0, inland: i0 } = splitBorders(rings), up = (l) => l.flatMap(([a, b, c, d]) => [...latLonToXYZ(b, a, 1.0008), ...latLonToXYZ(d, c, 1.0008)]);
-    const coast = up(c0), inland = up(i0);
-    for (const [pts, color, group] of [[inland, 0x555555, borders], [coast, COLOR ? 0x555555 : 0xaaaaaa, COLOR ? borders : scene]]) {
+    const coast = up(c0);
+    for (const [pts, color, group] of [[up(i0), 0x555555, inland], [coast, COLOR ? 0x555555 : 0xaaaaaa, COLOR ? borders : scene]]) {
       const bg = new THREE.BufferGeometry();
       bg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
       group.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color })));
@@ -146,11 +148,13 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
 
   // the 1980s display: EGA framebuffer + palette + CRT tube
   const crt = createCRT(renderer, COLOR ? { palette: MAP_PALETTE } : {});
+  let framed = false;
   const resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     crt.resize(w, h, scale * (window.devicePixelRatio || 1));
     camera.aspect = w / h;
+    if (!framed) { framed = true; if (w < h) camera.position.multiplyScalar(h / w * 0.95); } // tall screens: stand back until the whole Earth fits
     camera.updateProjectionMatrix();
   };
   new ResizeObserver(resize).observe(canvas);
@@ -180,6 +184,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
       try { f(now); } catch (err) { console.error(err); }
     }
     controls.update();
+    const close = camera.position.length() < DETAIL; uniforms.near.value = close ? 1 : 0; inland.visible = COLOR || close;
     if (aurora && !document.body.classList.contains('reduce-motion')) aurora.time.value = now / 1000;
     crt.render(scene, camera);
   })(performance.now());

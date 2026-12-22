@@ -74,6 +74,8 @@ export function buildLedger(E, nodeHomes) {
   const vt = Float64Array.from(order, (i) => del[i]), cum = new Float64Array(order.length);
   let s = 0;
   order.forEach((i, k) => { s += nodeHomes[i]; cum[k] = s; });
+  // the engine adds in another order: at the end of the night both must give the same whole number
+  const want = (E.totals?.homes ?? NaN) - (E.totals?.missed_homes || 0); if (order.length && Math.abs(want - s) < 1) cum[order.length - 1] = s = want;
   const deliveredBy = (t) => {
     let lo = 0, hi = vt.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (vt[m] <= t) lo = m + 1; else hi = m; }

@@ -1,5 +1,6 @@
 // The War Room board, message traffic and launch authorization, as text. Pure functions of the engine's night (no DOM),
 // so the tests read exactly what the screens show. Nothing here invents an event: each line comes from the simulation.
+import { lastDown } from './desk.js';
 import { callSign, fmt, hhmmZ } from './feed.js';
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -34,7 +35,7 @@ export function lertcon(E, t) {
 // now: { jets, tankers, station, delivered } counted on the map at time t
 export function boardLines(E, t, now, cols = 74) {
   const L = E.logistics, k = L ? Math.max(0, Math.min(L.bases[0].special_series.length - 1, Math.floor((t - L.series_t0) / L.series_step))) : -1;
-  const row = (a, b, c, d) => `${a.padEnd(17)}${String(b).padStart(12)}  ${c.padEnd(16)}${d.padStart(7)}`.slice(0, cols);
+  const row = (a, b, c, d) => `${a.padEnd(17)}${String(b).padStart(12)}  ${c.padEnd(cols < 54 ? 13 : 16)}${d.padStart(7)}`.slice(0, cols);
   const kt = (kg) => `${fmt.int(kg / 1000)} T`, z = (m) => hhmmZ(E.time_base_utc, m), T = E.totals;
   const out = [row('', 'NOW', 'TOTAL', 'AS OF'),
     row('JETS AIRBORNE', now.jets, `${T.jets_scheduled} + ${T.jet_spares} SP`, z(t)),
@@ -94,6 +95,7 @@ export function buildTraffic(E, { orders = [], results = new Map(), authorized =
     add(r.t_scene, 'P', who, HQ, 'ON SCENE', [`${place(r.at_lat, r.at_lon)}, ${D(r.t_scene)}.`]);
     add(r.t_pickup, 'P', who, HQ, 'CREW RECOVERED', [`${r.crew} CREW ABOARD ${D(r.t_pickup)}.`, `${B[r.home_base].code} ${D(r.t_home)}.`]);
   }
+  const down = lastDown(E); if (Number.isFinite(down)) add(down, 'O', HQ, 'ALCON', 'STAND DOWN', ['ALL AIRCRAFT DOWN. MISSION COMPLETE.']);
   const wx = E.weather_moves || [];
   if (wx.length) add(Math.min(...wx.map((m) => m.first)) - 60, 'P', HQ, 'ALCON', 'TANKER TRACKS MOVED', [`${wx.filter((m) => m.clear).length} TRACKS CLEAR OF STORMS.`, wx.some((m) => !m.clear) && `CANNOT MOVE: ${wx.filter((m) => !m.clear).map((m) => m.name).join(', ')}.`]);
   for (const o of orders) {

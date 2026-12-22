@@ -65,3 +65,41 @@ body.wall { cursor: none; } body.wall #fkeys, body.wall #timebar, body.wall #cmd
 #brief { position: absolute; inset: 0; z-index: 89; background: #000; color: var(--lgrey); padding: 14px 16px; overflow: auto; } #brief pre { white-space: pre-wrap; margin-bottom: 14px; }
 @media (max-width: 639px) { #teletype { top: 28px; } #board-clocks { gap: 4px; } }
 #app:not([data-page="1"]) #teletype { display: none; } /* a side panel leaves no room for it */
+
+/* ---- the desk: a column each side of the globe, the feed across the bottom */
+#desk-status, #desk-next { display: none; }
+@media (min-width: 640px) {
+  #app[data-page="1"] #globe { position: absolute; left: var(--col); top: 0; width: calc(100% - 2 * var(--col)); height: calc(100% - 85px); }
+  #app[data-page="1"] #desk-status, #app[data-page="1"] #desk-next { display: block; position: absolute; top: 0; bottom: 85px; width: var(--col); overflow: hidden; background: #000; white-space: pre; color: var(--lgrey); z-index: 2; }
+  #desk-status { left: 0; border-right: 1px solid var(--dgrey); padding: 0 7px 0 0; padding-left: 8px !important; width: calc(var(--col) + 8px) !important; } #desk-next { right: 0; border-left: 1px solid var(--dgrey); padding: 0 0 0 7px; }
+  #desk-status b, #desk-next b, #desk-status .hi, #desk-next .hi { color: var(--white); } #desk-status .care { color: var(--yellow); } #desk-status .bad { color: var(--lred); }
+  #app[data-page="1"] #feed:not([style*="left"]) { left: 0; right: 0; width: 100%; max-width: none; height: 85px; margin: 0; border-width: 1px 0 0; padding-bottom: 0; }
+  #app[data-page="1"] #radar-wrap:not([style*="left"]) { bottom: 85px; width: calc(var(--col) - 1px); border-width: 1px 0 0; z-index: 3; }
+  #app[data-page="1"] #desk-next { bottom: 197px; }
+  #cam-modes, #refuel-cam, #legend { left: calc(var(--col) + 9px); } #app[data-page="1"] #home-line { display: none; }
+}
+#console { position: static; flex: none; } /* it takes its own room, so nothing disappears under it */
+#cmdline, #timebar { padding: 0 8px; } #banner, #status-row { padding: 0 12px; }
+#board-alert span { overflow: hidden; } #board-alert button { flex: none; }
+@media (max-width: 639px) { #board-clocks .day { display: none; } h1 span + span { overflow: hidden; } }
+/* ---- links in the text */
+::highlight(ref) { background: var(--lgrey); color: #000; } body.on-ref, body.on-ref * { cursor: pointer !important; }
+/* ---- the end of the night */
+#standdown { position: absolute; inset: 0; z-index: 89; background: #000; color: var(--lgrey); padding: 28px 24px; overflow: auto; } #standdown pre { white-space: pre-wrap; margin-bottom: 14px; }
+/* ---- the monitor (tube.js) */
+#power { position: fixed; inset: 0; z-index: 1002; background: #000; pointer-events: none; }
+#burn { position: fixed; left: 0; right: 0; top: 0; z-index: 999; pointer-events: none; display: flex; zoom: var(--s); height: 14px; padding: 0 12px; opacity: 0.07; color: #aaaaaa; }
+#burn span { flex: 1; text-align: center; white-space: nowrap; } #burn span:first-child { text-align: left; } body.no-fx ~ #burn { display: none; }
+@media print { #desk-status, #desk-next, #burn, #power { display: none !important; } }
+#board { padding: 0 8px; } #feed { margin: 0; } #console { padding-left: 8px; padding-right: 8px; } /* clear of the curved edge */
+@media (min-width: 640px) { /* nothing on the radar: the list gets its place */
+  #app[data-page="1"]:has(#radar-wrap.idle) #radar-wrap { display: none; } #app[data-page="1"]:has(#radar-wrap.idle) #desk-next { bottom: 85px; } #app[data-page="1"] #desk-next { padding-left: 2px; }
+}
+#tube::after { display: none; } /* tube.js draws the edge */
+#bezel { position: fixed; inset: 0; z-index: 1001; pointer-events: none; } #bezel svg { display: block; } body.no-fx ~ #bezel { display: none; }
+@media (min-width: 640px) { body:not(.no-fx) { padding: 11px 4px; box-sizing: border-box; } #burn { top: 11px; padding: 0 20px; } #banner { padding: 0 16px; } #fkeys { padding: 0 8px; } }
+@media (max-width: 639px) { #bezel { display: none; } } /* no room for it */
+@media print { #bezel { display: none !important; } body { padding: 0 !important; } }
+/* the X: the whole corner is the button */
+#cell-info .close { position: sticky; top: 0; margin: 0 -5px 0 0; padding: 0 8px; min-width: 40px; height: 16px; text-align: right; z-index: 1; }
+#teletype header { display: flex; justify-content: space-between; } #teletype .close { margin-right: -4px; padding: 0 8px; min-width: 40px; text-align: right; color: #000; text-shadow: none; }

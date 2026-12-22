@@ -183,7 +183,7 @@ svg .now { stroke: var(--white); stroke-dasharray: 2 2; } svg .hover { stroke: v
 #tube { position: fixed; inset: 0; z-index: 1000; pointer-events: none; mix-blend-mode: multiply;
   background: radial-gradient(ellipse 75% 75% at center, transparent 70%, rgba(0, 0, 0, 0.4) 100%), var(--mask) 0 0/var(--mask-w) var(--mask-h); }
 #tube::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(180deg, transparent 0 calc(var(--s) * 0.5px), rgba(0, 0, 0, 0.34) calc(var(--s) * 0.5px) calc(var(--s) * 1px)); }
-#tube::after { content: ""; position: absolute; inset: 0; border-radius: 28px; box-shadow: 0 0 0 40px #000; }
+#tube::after { content: ""; position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1000' preserveAspectRatio='none'%3E%3Cpath fill-rule='evenodd' d='M-9-9H1009V1009H-9ZM9 7Q7 9 7 12Q-6 500 7 988Q7 991 9 993Q500 1010 991 993Q993 991 993 988Q1006 500 993 12Q993 9 991 7Q500-10 9 7Z'/%3E%3C/svg%3E") 0 0/100% 100%; } /* the edge of a slightly curved screen */
 #tube.one::before { display: none; } /* at 1:1 there is no room between lines */
 #tube.flicker { animation: flicker 4s infinite steps(1); }
 @keyframes flicker { 37% { opacity: 0.93; } 38% { opacity: 1; } }

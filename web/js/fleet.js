@@ -6,7 +6,7 @@ import { COLOR } from './theme.js';
 import { slerpXYZ, pathPoint } from './routes.js';
 
 const R_JET = 1.004, R_TANKER = 1.0018, R_BASE = 1.0012;
-const TRAIL_N = 10;
+const TRAIL_N = 10, NEAR = 2.2;
 
 function sprite(shape) {
   const c = document.createElement('canvas');
@@ -43,6 +43,35 @@ function pointsLayer(n, shape, size) {
     size, sizeAttenuation: false, map: sprite(shape), transparent: true, alphaTest: 0.3, vertexColors: true,
   })));
   return { geo, pos, col, pts };
+}
+
+// outlines seen from above, nose to the right, drawn in whole pixels at 16 headings side by side
+const SHAPES = { jet: [[1, 0], [-0.9, 0.75], [-0.45, 0], [-0.9, -0.75]], tanker: [[0.7, 0], [-0.55, 1], [-0.95, 1], [-0.25, 0], [-0.95, -1], [-0.55, -1]] };
+function headings(shape, size) {
+  const c = document.createElement('canvas'); c.width = size * 16; c.height = size; const x = c.getContext('2d'); x.fillStyle = '#fff';
+  const P = SHAPES[shape], inside = (u, w) => { let q = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > w) !== (P[j][1] > w) && u < ((P[j][0] - P[i][0]) * (w - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) q = !q; return q; };
+  for (let k = 0; k < 16; k++) for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const a = (k * Math.PI) / 8; let n = 0;
+    for (let v = 0; v < 4; v++) for (let h = 0; h < 4; h++) { const px = ((i + (h + 0.5) / 4) / size) * 2 - 1, py = 1 - ((j + (v + 0.5) / 4) / size) * 2; if (inside(px * Math.cos(a) + py * Math.sin(a), -px * Math.sin(a) + py * Math.cos(a))) n++; }
+    if (n >= 7) x.fillRect(k * size + i, j, 1, 1);
+  }
+  const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t;
+}
+// like pointsLayer, turned to the heading on the screen: far away 5 pixels, close up 9
+function craftLayer(n, shape, globe) {
+  const L = pointsLayer(n, 'dot', 5), ahead = new Float32Array(Math.max(1, n) * 3), maps = [headings(shape, 5), headings(shape, 9)], m = L.pts.material, res = { value: new THREE.Vector2(1, 1) };
+  L.geo.setAttribute('ahead', new THREE.BufferAttribute(ahead, 3)); m.map.dispose(); m.map = maps[0]; inFront(m); const base = m.onBeforeCompile;
+  m.onBeforeCompile = (s) => {
+    base(s); s.uniforms.res = res;
+    s.vertexShader = `attribute vec3 ahead;\nuniform vec2 res;\nvarying float turn;\n${s.vertexShader}`.replace('#include <fog_vertex>', `#include <fog_vertex>
+  vec4 fore = projectionMatrix * modelViewMatrix * vec4(ahead, 1.0); vec2 at = gl_Position.xy / gl_Position.w, way = (fore.xy / fore.w - at) * res;
+  turn = dot(way, way) > 0.0 ? mod(floor(atan(way.y, way.x) / 6.2831853 * 16.0 + 16.5), 16.0) : 0.0;
+  gl_Position.xy = ((floor((at * 0.5 + 0.5) * res) + 0.5) / res * 2.0 - 1.0) * gl_Position.w; // on a whole pixel`);
+    s.fragmentShader = `varying float turn;\n${s.fragmentShader}`.replace('#include <map_particle_fragment>', 'diffuseColor *= texture2D(map, vec2((gl_PointCoord.x + floor(turn + 0.5)) / 16.0, 1.0 - gl_PointCoord.y));');
+  };
+  m.customProgramCacheKey = () => 'craft';
+  const frame = () => { const near = globe.camera.position.length() < NEAR; m.map = maps[near ? 1 : 0]; m.size = near ? 9 : 5; res.value.set(...globe.crt.size); };
+  return { ...L, ahead, frame };
 }
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -197,8 +226,8 @@ export function createFleetLayer(globe, routes, R, sc) {
   };
 
   // ---- scene objects
-  const J = pointsLayer(jets.length, 'square', 3);
-  const T = pointsLayer(tankers.length, 'diamond', 5);
+  const J = craftLayer(jets.length, 'jet', globe);
+  const T = craftLayer(tankers.length, 'tanker', globe);
   const Bp = pointsLayer(bases.length, 'box', 9);
   const moves = bases.map(() => []);
   for (const sx of sectors) { if (sx.failed?.grounded) continue; moves[sx.base_dep].push(sx.t_depart); moves[sx.base_arr].push(sx.failed ? sx.failed.t_land : sx.t_land); }
@@ -299,6 +328,13 @@ export function createFleetLayer(globe, routes, R, sc) {
   const busy = new Float32Array(bases.length);
   const arcTankerIndex = new Map(tankers.map((tk, i) => [tk.id, i]));
   const state = {};
+  let gone = false; globe.onFrame(() => { if (!gone) { J.frame(); T.frame(); } });
+  // a point a little way on in the direction of flight; standing still it keeps the last one
+  const D = 0.4;
+  function aim(L, o, it, t) {
+    const a = it.pos(Math.max(it.t0, t - D), it.t0, it.t1), b = it.pos(Math.min(it.t1, t + D), it.t0, it.t1), d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], n = Math.hypot(...d); if (n < 1e-7) return;
+    for (let i = 0; i < 3; i++) L.ahead[o + i] = L.pos[o + i] + (d[i] / n) * 0.02;
+  }
   let lastTrackKey = null;
   function update(t) {
     const st = { deliver: 0, quiet: 0, refuel: 0, transit: 0, spare: 0, ground: 0, tAir: 0, tStation: 0 };
@@ -307,12 +343,11 @@ export function createFleetLayer(globe, routes, R, sc) {
       if (!it) { J.pos.fill(0, o, o + 3); if (j.kind === 'jet') st.ground++; trailPos.fill(0, k * TRAIL_N * 6, (k + 1) * TRAIL_N * 6); return; }
       st[it.phase]++;
       J.pos.set(it.pos(t, it.t0, it.t1).map((x) => x * R_JET), o);
-      J.col.set(COLORS[it.phase], o);
-      const delivering = it.phase === 'deliver' || it.phase === 'quiet' || it.phase === 'spare';
+      J.col.set(COLORS[it.phase], o); aim(J, o, it, t);
       for (let s = 0; s < TRAIL_N; s++) {
         const q = (k * TRAIL_N + s) * 6;
         const ta = t - (trailMin * s) / TRAIL_N, tb = t - (trailMin * (s + 1)) / TRAIL_N;
-        if (!delivering || tb < it.t0) { trailPos.fill(0, q, q + 6); continue; }
+        if (tb < it.t0) { trailPos.fill(0, q, q + 6); continue; }
         trailPos.set(it.pos(ta, it.t0, it.t1).map((x) => x * R_JET), q);
         trailPos.set(it.pos(tb, it.t0, it.t1).map((x) => x * R_JET), q + 3);
         const f0 = 1 - s / TRAIL_N, f1 = 1 - (s + 1) / TRAIL_N, c = COLORS[it.phase];
@@ -360,7 +395,7 @@ export function createFleetLayer(globe, routes, R, sc) {
       st.tAir++;
       if (it.phase === 'station') { st.tStation++; onTrack.add(it.so.track); }
       T.pos.set(it.pos(t, it.t0, it.t1).map((x) => x * R_TANKER), o);
-      T.col.set(COLORS.tanker, o);
+      T.col.set(COLORS.tanker, o); aim(T, o, it, t);
     });
     const key = [...onTrack].sort().join(',');
     if (key !== lastTrackKey) {
@@ -376,7 +411,7 @@ export function createFleetLayer(globe, routes, R, sc) {
     if (rp) Rd.pos.set(rp.map((x) => x * 1.006), 0); else Rd.pos.fill(0);
     for (const L of [J, T, Rd]) {
       L.geo.attributes.position.needsUpdate = true;
-      L.geo.attributes.color.needsUpdate = true;
+      L.geo.attributes.color.needsUpdate = true; if (L.ahead) L.geo.attributes.ahead.needsUpdate = true;
       L.geo.computeBoundingSphere();
     }
     trailGeo.attributes.position.needsUpdate = true;
@@ -430,7 +465,7 @@ export function createFleetLayer(globe, routes, R, sc) {
       if (name === 'bases') { Bp.pts.visible = on; }
       if (name === 'reindeer') { Rd.pts.visible = on; if (rdLine) rdLine.visible = on; }
     },
-    dispose() {
+    dispose() { gone = true;
       for (const o of added) {
         globe.scene.remove(o);
         o.geometry?.dispose();

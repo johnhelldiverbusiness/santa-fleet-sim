@@ -115,7 +115,11 @@ open http://localhost:8765/web/
 The setting is fiction; this project is not connected to NORAD. Details: `ASSUMPTIONS.md` A52-A54.
 
 - `HOME LISBON`: countdown on the globe and alerts for your town (kept in this browser only). `HOME OFF` clears it.
-- `REPLAY`: the night in 60 seconds, then the morning report. `REPORT` (screen 15) prints on one page.
+- **The desk** (screen 1): status on the left of the globe, what comes next on the right, the feed below. Storms are listed only once forecast. The radar opens when something is selected.
+- **Links**: click any call sign, base, sector or track in any text to see it on the map.
+- **The map** shows weather, hazards and borders in full only when zoomed in. Aircraft point where they fly, with a 600 km trail.
+- **Stand down**: when the last aircraft lands the clock stops, the stand-down message comes in, then the morning report. `OFF` switches the terminal off; any key starts it again.
+- `REPLAY`: the night in 60 seconds, then the stand-down and the morning report. `REPORT` (screen 15) prints on one page.
 - `WALL`: full-screen display that changes screen every 20 seconds; any key ends it. `RADIO`: alerts read aloud by a voice on this computer.
 - Real storms move tanker tracks, fighters escort SLEIGH 01 over North America, and tankers close to real aircraft raise a TRAFFIC alert.
 - **Phone**: `.venv/bin/python serve.py --lan` prints an address for phones on the same Wi-Fi. Anyone on that network can then open the

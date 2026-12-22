@@ -120,3 +120,7 @@ The setting is fiction; this project is not connected to NORAD. Details: `ASSUMP
 - Real storms move tanker tracks, fighters escort SLEIGH 01 over North America, and tankers close to real aircraft raise a TRAFFIC alert.
 - **Phone**: `.venv/bin/python serve.py --lan` prints an address for phones on the same Wi-Fi. Anyone on that network can then open the
   page, its data and `scenario.json`, and nothing else. Without `--lan` only this computer can.
+- **Teletype**: urgent messages print line by line on the globe, with a bell and print noise when the speaker is on. `TELETYPE` turns it off.
+- **Watch briefing**: back after 10 minutes or more, you first see what changed. `BRIEF` shows it again.
+- **Clocks** in the War Room: Zulu, Cheyenne, North Pole and your home (or this computer's zone), all in mission time.
+- **Space weather**: NOAA's aurora forecast on the globe (`HIDE AURORA`), HF radio and the relay network in the War Room and on the Weather screen.

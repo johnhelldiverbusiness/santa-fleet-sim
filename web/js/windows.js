@@ -3,7 +3,7 @@
 // layout is kept for the next visit. On a phone everything stays where it is.
 import { scale } from './ui.js';
 
-const KEY = 'osn.windows', FLOAT = { feed: [160, 48], 'cell-info': [160, 28], 'radar-wrap': [66, 80], 'refuel-cam': [120, 80], legend: [80, 28], 'refuel-info': [120, 28] };
+const KEY = 'osn.windows', FLOAT = { feed: [160, 48], 'cell-info': [160, 28], 'radar-wrap': [66, 80], 'refuel-cam': [120, 80], legend: [80, 28], teletype: [160, 48], 'refuel-info': [120, 28] };
 const ANYWHERE = new Set(['radar-wrap', 'refuel-cam', 'legend']), EDGE = 3, CORNER = 9;
 const wide = () => innerWidth >= 640;
 let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* storage blocked or damaged */ }

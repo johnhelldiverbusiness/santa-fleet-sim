@@ -57,3 +57,11 @@ body.wall { cursor: none; } body.wall #fkeys, body.wall #timebar, body.wall #cmd
 }
 @media (max-width: 639px) { #cam-modes { flex-wrap: wrap; } }
 @media (max-width: 639px) { #world, #air { overflow-x: auto; } }
+
+#board-clocks { display: flex; justify-content: space-between; gap: 8px; height: 29px; border-top: 1px solid var(--dgrey); color: var(--lgrey); white-space: nowrap; overflow: hidden; }
+#teletype { position: absolute; right: 0; top: 0; z-index: 4; width: 354px; height: 169px; max-width: 100%; background: #000; border: 1px solid var(--lgrey); display: flex; flex-direction: column; }
+#teletype[hidden] { display: none; } #teletype header { background: var(--lgrey); color: #000; text-shadow: none; padding: 0 4px; height: 14px; flex: none; }
+#teletype pre { flex: 1; min-height: 0; overflow: hidden; white-space: pre; color: var(--white); padding: 0 4px; }
+#brief { position: absolute; inset: 0; z-index: 89; background: #000; color: var(--lgrey); padding: 14px 16px; overflow: auto; } #brief pre { white-space: pre-wrap; margin-bottom: 14px; }
+@media (max-width: 639px) { #teletype { top: 28px; } #board-clocks { gap: 4px; } }
+#app:not([data-page="1"]) #teletype { display: none; } /* a side panel leaves no room for it */

@@ -99,13 +99,13 @@ export function addSky(scene) {
   }
 
   // aurora: a ring of green curtains around the north pole (about 67° N), drifting slowly
-  const aurora = { time: { value: 0 } };
+  const time = { value: 0 }, aurora = { time, mesh: null };
   {
     const lat = 67 * Math.PI / 180, r0 = Math.cos(lat) * 1.004, y0 = Math.sin(lat) * 1.004;
     const g = new THREE.CylinderGeometry(r0 * 0.93, r0, 0.07, 192, 1, true);
     g.translate(0, y0 + 0.035, 0);
     const m = new THREE.ShaderMaterial({
-      uniforms: aurora, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { time }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `uniform float time; varying vec2 vUv;
         float h(float x) { return fract(sin(x * 127.1) * 43758.5453); }
@@ -119,7 +119,7 @@ export function addSky(scene) {
           gl_FragColor = vec4(col * curtain * v * 0.55, 1.0);
         }`,
     });
-    scene.add(new THREE.Mesh(g, m));
+    aurora.mesh = new THREE.Mesh(g, m); scene.add(aurora.mesh);
   }
   return aurora;
 }

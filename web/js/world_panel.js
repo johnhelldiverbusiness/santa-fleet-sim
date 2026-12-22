@@ -1,4 +1,5 @@
 // Screens 13 and 14: the real world as reported now. Times here are real UTC times, not the time of the simulation.
+import { hf } from './space.js';
 import { LIMITS, wmo, hazardName, cause, kmBetween } from './live.js';
 const stamp = (ms) => { const s = new Date(ms).toISOString(); return `${s.slice(8, 10)}${s.slice(11, 13)}${s.slice(14, 16)}Z`; };
 const z = (sec) => stamp(sec * 1000);
@@ -18,7 +19,12 @@ export function outlook(h, nowMs) {
   for (let i = 0; i < h.time.length; i++) { const t = Date.parse(`${h.time[i]}Z`); if (t < nowMs - 36e5 || t > nowMs + 864e5) continue; const c = cause(h, i); if (c) return `${c} ${t <= nowMs ? 'NOW' : stamp(t)}`; }
   return 'OPEN';
 }
-export function weatherHTML(world, bases, nowMs = Date.now()) {
+function spaceRows(S, net, kp) {
+  const h = hf(S.scales), g = S.scales, row = (a, b, bad) => ({ c: [a, b], cls: bad ? 'lvl-caution' : '' });
+  return [kp != null && row('KP INDEX', kp.toFixed(1), kp >= 5), g && row('GEOMAGNETIC STORM', g.G ? `G${g.G}` : 'NONE', g.G > 0), g && row('HF RADIO, DAY SIDE', `${h.day}${g.R ? `, R${g.R}` : ''}`, g.R > 0), g && row('HF RADIO, POLAR', `${h.polar}${g.S ? `, S${g.S}` : ''}`, g.S > 0),
+    S.aurora && net && row('AURORA, HIGHEST CHANCE', net.peak ? `${net.peak}%` : 'UNDER 5%'), S.aurora && net && row('RELAYS DEGRADED', `${n0(net.degraded)} OF ${n0(net.total)}`, net.degraded > 0), net?.short.length && row('BASES SHORT OF RELAYS', net.short.join(', '), true)].filter(Boolean);
+}
+export function weatherHTML(world, bases, nowMs = Date.now(), net = null) {
   const { space: S, weather: W, rain: R, alerts: A } = world.st, H = world.hazards(nowMs), kp = S?.kp.at(-1)?.[1];
   const storms = (R?.storms || []).slice(0, 14).map((s) => { const [b, km] = bases.length ? nearest(s, bases) : [null, 0]; return { at: s, cls: s.heavy > 150000 ? 'lvl-caution' : '', c: [pos(s), s.snow ? 'SNOW' : 'RAIN', `${n0(s.km2 / 1000)}`, `${n0(s.heavy / 1000)}`, b ? `${b.code} ${n0(km)} KM` : ''] }; });
   const by = {}; for (const h of H) (by[h.hazard] ||= []).push(h);
@@ -28,6 +34,7 @@ export function weatherHTML(world, bases, nowMs = Date.now()) {
     { c: ['STORM SYSTEMS', R ? n0(R.storms.length) : '', head(world, 'rain'), 'NASA IMERG'] }, { c: ['CYCLONES', A ? n0(al.filter((x) => x.type === 'TC').length) : '', head(world, 'alerts'), 'GDACS'] },
     { c: ['THUNDERSTORM AREAS', world.st.hazards ? n0((by.TS || []).length) : '', head(world, 'hazards'), 'NOAA AWC'] }, { c: ['BASES BELOW LIMITS', W ? `${rows.filter((r) => r.bad).length} OF ${rows.length}` : '', head(world, 'weather'), 'OPEN-METEO'] },
     { c: ['SPACE WEATHER', kp != null ? `KP ${kp.toFixed(1)} ${kpWord(kp)}` : '', head(world, 'space'), 'NOAA SWPC'] }])
+    + (S ? table('Space weather', ['', 'NOW'], spaceRows(S, net, kp)) : '')
     + table('Storm systems', ['CENTER', 'TYPE', '1000 KM2', 'HEAVY', 'NEAREST BASE'], storms, head(world, 'rain'))
     + table('Bases, now and next 24 hours', ['BASE', 'TEMP', 'WIND', 'GUST', 'VIS', 'SKY', 'OUTLOOK'], rows.map(({ b, n, bad, next }) => ({ at: b, cls: bad ? 'lvl-caution' : '', c: [b.code, `${Math.round(n.temperature_2m)}C`, `${String(Math.round(n.wind_direction_10m)).padStart(3, '0')}/${Math.round(n.wind_speed_10m)}`, Math.round(n.wind_gusts_10m), n.visibility == null ? '-' : n.visibility >= 10000 ? '10+' : (n.visibility / 1000).toFixed(1), wmo(n.weather_code), next] })), head(world, 'weather'))
     + table('Cyclones, volcanoes, floods, earthquakes', ['TYPE', 'WHERE', 'DETAIL'], al.slice(0, 20).map((x) => ({ at: x, cls: /Red|Orange/.test(x.level) ? 'lvl-caution' : '', c: [EV[x.type], esc(String(x.type === 'TC' ? x.name : x.where || x.name || '').toUpperCase().slice(0, 26)), esc(String(x.text || '').toUpperCase().slice(0, 34))] })), head(world, 'alerts'))

@@ -51,7 +51,18 @@ def hazards(_):
 
 def space(_):
     d = [x for x in get("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json") if isinstance(x, dict)][-8:]
-    return {"as_of": int(time.time()), "kp": [[x["time_tag"], x["Kp"]] for x in d]}
+    out = {"as_of": int(time.time()), "kp": [[x["time_tag"], x["Kp"]] for x in d], "aurora": None, "scales": None}
+    try:  # chance of aurora overhead, forecast for the next hour or so: every second degree, small values left out
+        a = get("https://services.swpc.noaa.gov/json/ovation_aurora_latest.json")
+        out["aurora"] = [c for c in a["coordinates"] if c[2] >= 5 and c[0] % 2 == 0 and c[1] % 2 == 0]
+    except (OSError, ValueError, KeyError) as e:
+        print(f"live space, aurora: {e!r}", flush=True)
+    try:  # NOAA scales now: R radio blackout, S radiation storm, G geomagnetic storm
+        s = get("https://services.swpc.noaa.gov/products/noaa-scales.json")["0"]
+        out["scales"] = {k: int(s[k]["Scale"] or 0) for k in "RSG"}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"live space, scales: {e!r}", flush=True)
+    return out
 
 
 def rain(_):

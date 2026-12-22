@@ -24,7 +24,7 @@ export function createBoard(ctx) {
 
   function size() {
     if (root.hidden) return;
-    const w = $('board-left').clientWidth, h = Math.min(Math.round((w * (LAT0 - LAT1)) / 360), Math.max(98, $('board-left').clientHeight - 9 * 14));
+    const w = $('board-left').clientWidth, h = Math.min(Math.round((w * (LAT0 - LAT1)) / 360), Math.max(98, $('board-left').clientHeight - 12 * 14));
     if (w === W && h === H) return;
     W = w; H = h; for (const c of [cv, still, text]) { c.width = W; c.height = H; }
     cv.style.width = `${W}px`; cv.style.height = `${H}px`; stillKey = '';
@@ -115,8 +115,9 @@ export function createBoard(ctx) {
     plot(t);
     $('board-zoom').hidden = view === WORLD;
     const cols = Math.floor(W / 8), con = lertcon(E, t), st = ctx.fleet().state;
+    $('board-clocks').innerHTML = ctx.clocks().map((c) => `<span>${c.name}<br><b>${c.time}</b> ${c.day}</span>`).join('');
     $('board-con').innerHTML = `<b class="c${con.level}">LERTCON ${con.level}</b>  ${con.why}`;
-    $('board-text').textContent = [...boardLines(E, t, { jets: ['deliver', 'quiet', 'refuel', 'transit', 'spare'].reduce((a, k) => a + st[k], 0), tankers: st.tAir, station: st.tStation, delivered: ctx.delivered(t) }, cols)].join('\n');
+    $('board-text').textContent = [...boardLines(E, t, { jets: ['deliver', 'quiet', 'refuel', 'transit', 'spare'].reduce((a, k) => a + st[k], 0), tankers: st.tAir, station: st.tStation, delivered: ctx.delivered(t) }, cols), ...ctx.space(cols)].join('\n');
     const rows = Math.max(3, Math.floor($('board-bases').clientHeight / 14) - 1), B = baseLines(E, t), show = B.length > rows ? B.slice(0, rows - 1) : B;
     $('board-bases').innerHTML = `<b>BASE       ST  FUEL ACFT</b>\n${show.map((b) => (b.st === 'OPN' ? b.text : `<span class="${b.st}">${b.text}</span>`)).join('\n')}${show.length < B.length ? `\n+${B.length - show.length} MORE, ALL ${B.slice(show.length).every((b) => b.st === 'OPN') ? 'OPEN' : 'LISTED AT F4'}` : ''}`;
     const w = ctx.waiting(t), m = w.at(-1), el = $('board-alert');

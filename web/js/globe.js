@@ -198,6 +198,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
       uniforms[key].value = on ? 1 : 0;
     },
     setRain(L) { rainTex.image.data.set(L.map((v) => v * 40)); rainTex.needsUpdate = true; },
+    realAurora() { if (aurora) aurora.mesh.visible = false; }, // the painted one makes way for NOAA's
     heatUpdated() { heatTex.needsUpdate = true; },
     setGlow(on) { crt.set({ glow: on ? 0.3 : 0 }); },
     crt,

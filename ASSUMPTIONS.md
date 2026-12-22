@@ -938,3 +938,9 @@ On 24 and 25 December (the viewer's date) the seeds are the standard ones.
   all night. Jets cruise at 24 km, above the weather, and are not moved. The standard night, the Monte Carlo and the layer comparison leave real storms out.
 - **A54 Traffic advisories**: a tanker within 10 NM and 3,000 ft of a real aircraft. Real aircraft are where they are now, whatever the
   mission clock says, so an advisory is only a true coincidence of time when the clock is LIVE. None above 1,000x.
+- **A55 Space weather**: Kp, the R, S and G scales and the aurora forecast (OVATION, chance of aurora overhead) are NOAA SWPC's, now.
+  HF radio: day side WEAK from R1, OUT from R3; polar WEAK from S1, OUT from S4, close to NOAA's own descriptions. The relay rule is
+  ours: from 20% aurora chance overhead a relay loses 1% of its reach for each 1% more, down to 20% of it. Real line-of-sight links
+  would hardly notice. It is reported, and does not change the delivery plan.
+- **A56 Clocks and watch**: the North Pole has no time zone, so its clock keeps Zulu. The briefing compares with a note of the last
+  watch kept in this browser only. Outside Christmas each visit is a new night, so it then shows how the last night was left.

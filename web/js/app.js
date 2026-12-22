@@ -21,13 +21,16 @@ import { latLonToXYZ, inFront } from './geo.js';
 import { callSign, zulu, fmt } from './feed.js';
 import { createLive, createTrafficLayer, createHazardLayer, closuresFrom, stormCells, wxLine, hazardName, inRing } from './live.js';
 import { chooseNight, drawNight, setNight, seedsOf, setSeeds } from './night.js';
-import { weatherHTML, airHTML, RAIN } from './world_panel.js';
+import { weatherHTML, airHTML, RAIN, overLimit } from './world_panel.js';
 import { initWindows } from './windows.js';
 import { planEscorts, escortAt, escortEvents, escortSign } from './escort.js';
 import { nearTraffic } from './advisory.js';
 import { createRadio } from './radio.js';
 import { morningReport } from './report.js';
 import { createMarks } from './marks.js';
+import { createAuroraLayer, relayNet, hf } from './space.js';
+import { createTeletype, COLS } from './teletype.js';
+import { clocks, briefing, AWAY_MS } from './watch.js';
 import { LAYER_NAMES } from './sim/engine.js';
 import { PSF } from './sim/physics.js';
 import { fmtBig } from './units.js';
@@ -207,7 +210,7 @@ async function initGlobe() {
 
 // ---- which night this is (night.js), and the real world (live.js)
 let night = null, standardSeeds = null, realTraffic = [], trafficLayer = null, hazardLayer = null, windows = null, actualNote = '';
-const world = createLive({ onChange: (name) => { if (name === 'traffic') plotTraffic(); if (name === 'rain' && world.st.rain) globe?.setRain(world.st.rain.levels); if (name === 'hazards' || name === 'alerts') plotHazards(); if (page === 13 || page === 14) renderWorld(); } });
+const world = createLive({ onChange: (name) => { if (name === 'traffic') plotTraffic(); if (name === 'rain' && world.st.rain) globe?.setRain(world.st.rain.levels); if (name === 'hazards' || name === 'alerts') plotHazards(); if (name === 'space') plotSpace(); if (page === 13 || page === 14) renderWorld(); } });
 const query = (k) => new URLSearchParams(location.search).get(k);
 const isChristmas = () => { const d = new Date(Date.now() + nowShift); return d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25); };
 function pickNight() {
@@ -242,16 +245,68 @@ function startWorld() {
   if (query('live') === '0') { world.st.error = Object.fromEntries(['weather', 'traffic', 'hazards', 'space', 'rain', 'alerts'].map((k) => [k, 'OFF'])); return; }
   trafficLayer = createTrafficLayer(THREE, globe, inFront, 0x555555); trafficLayer.show(layerBox('airtraffic').checked);
   hazardLayer = createHazardLayer(THREE, globe, (h) => (COLOR ? { TS: 0xffff55, TC: 0xff5555, VA: 0xff5555 }[h] || 0x55ffff : /TS|TC/.test(h) ? 0xffff55 : 0x555555)); hazardLayer.show(layerBox('hazards').checked);
+  auroraLayer = createAuroraLayer(THREE, globe, inFront, COLOR ? [0x00aa00, 0x55ff55] : [0x555555, 0xaaaaaa]); auroraLayer.show(layerBox('aurora').checked);
   if (world.st.rain) globe.setRain(world.st.rain.levels); // asked for before there was a globe
   world.start(); if (!world.st.weather) world.weather(E.bases);
   setInterval(() => { if (!document.hidden) plotTraffic(); if (page === 13 || page === 14) renderWorld(); }, 5000);
+}
+// ---- space weather: the aurora, the relay network under it, HF radio
+let auroraLayer = null, net = null, netKey = '', spaceSaid = '';
+function relays() {
+  const S = world.st.space, T = E?.support?.tinsel; if (!S || !T) return null;
+  const key = `${S.as_of}|${T.sites.length}|${T.sites[0]}`; if (key !== netKey) { netKey = key; net = relayNet(T, E.bases, S); } return net;
+}
+function plotSpace() { const a = world.st.space?.aurora; if (a && auroraLayer) { auroraLayer.set(a); globe.realAurora(); } }
+function spaceLines(cols) {
+  const S = world.st.space, n = relays(); if (!S || !n) return [];
+  const h = hf(S.scales), z = `${new Date(S.as_of * 1000).toISOString().slice(11, 16)}Z`, row = (a, b, c, d) => `${a.padEnd(17)}${b.padStart(12)}  ${c.padEnd(16)}${d.padStart(7)}`.slice(0, cols);
+  return [S.aurora && row('RELAY NET', `${n.total - n.degraded}`, `OF ${n.total}`, z), S.scales && row('HF RADIO', h.day, `POLAR ${h.polar}`, z)].filter(Boolean);
+}
+// told once for each change, in the feed
+function adviseSpace(t) {
+  const S = world.st.space, n = relays(); if (!playing || !S || !n) return;
+  const h = hf(S.scales), said = `${n.degraded > 0}|${n.short.length}|${h.day}|${h.polar}`; if (said === spaceSaid) return; spaceSaid = said;
+  const tell = (text) => hud.note({ t, level: 'caution', kind: 'space', text, target: null });
+  if (n.degraded) tell(`${n.degraded} RELAYS DEGRADED, AURORA${n.short.length ? `. ${n.short.length} BASE${n.short.length > 1 ? "S" : ""} SHORT` : ''}`);
+  if (h.polar !== 'NORMAL') tell(`HF RADIO ${h.polar}, POLAR`); if (h.day !== 'NORMAL') tell(`HF RADIO ${h.day}, DAY SIDE`);
+}
+// ---- the teletype
+let teletype = null, ttLast = null; const printed = new Set();
+const ttPref = () => { try { return localStorage.getItem('osn.teletype') !== '0'; } catch { return true; } };
+function runTeletype(t) {
+  teletype ??= createTeletype({ box: $('teletype'), out: $('tt-out'), sound: speaker, calm: () => document.body.classList.contains('reduce-motion') }); if (teletype.on !== ttPref()) teletype.set(ttPref());
+  const from = ttLast; ttLast = t; if (!playing || replay || from === null || t < from || t - from > 90) return; // a jump in time prints nothing
+  for (const m of messages()) if (m.t >= from && m.t <= t && (m.prec === 'O' || m.ack) && !printed.has(m.key)) { printed.add(m.key); teletype.print(messageLines(m, E.time_base_utc, COLS)); }
+}
+function toggleTeletype() { const on = !ttPref(); try { localStorage.setItem('osn.teletype', on ? '1' : '0'); } catch { /* storage blocked */ } teletype?.set(on); $('b-teletype').setAttribute('aria-pressed', String(on)); return `TELETYPE ${on ? 'ON' : 'OFF'}`; }
+// ---- the watch: where it was left, and the briefing on return
+let lastWatch = (() => { try { return JSON.parse(localStorage.getItem('osn.watch')); } catch { return null; } })(), hiddenAt = null;
+const nightName = () => (night.n ? `NIGHT ${night.n}` : night.mode === 'actual' ? `CHRISTMAS ${new Date(Date.parse(E.time_base_utc)).getUTCFullYear()}` : 'STANDARD NIGHT');
+function watchNow() {
+  const w = world.st, t = simMin(), air = w.traffic ? world.aircraft().length : 0;
+  return { at: Date.now(), night: nightName(), live: live || (liveWanted && liveNow() !== null), t, delivered: hud.ledger().deliveredBy(t), real: { storms: w.rain?.storms?.length ?? null, aircraft: air || null, below: w.weather ? w.weather.places.filter((p) => overLimit(p.now)).length : null, kp: w.space?.kp.at(-1)?.[1] ?? null } };
+}
+const onWatch = () => E && hud?.ledger() && query('boot') !== '0' && $('boot').hidden && $('auth').hidden && $('brief').hidden;
+function saveWatch() { if (!onWatch()) return; lastWatch = watchNow(); try { localStorage.setItem('osn.watch', JSON.stringify(lastWatch)); } catch { /* storage blocked */ } }
+setInterval(() => { if (!document.hidden) saveWatch(); }, 15000); addEventListener('pagehide', () => { if (!document.hidden) saveWatch(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { saveWatch(); hiddenAt = Date.now(); return; }
+  if (live && onWatch() && hiddenAt && Date.now() - hiddenAt >= AWAY_MS) { followReal(liveNow() ?? simMs); showBrief(lastWatch, () => {}); } hiddenAt = null;
+});
+function showBrief(prev, then) {
+  const el = $('brief'), draw = () => { const n = watchNow(); if (n.live && liveNow() !== null) { followReal(liveNow()); n.t = simMin(); n.delivered = hud.ledger().deliveredBy(n.t); }
+    $('brief-text').textContent = ['TOP SECRET NOFORN', '', ...briefing(E, prev, n, { home: homeR && { name: home.name, t: homeR.t }, waiting: waiting(n.t).length })].join('\n'); };
+  cover('brief', true); draw(); $('b-watch').focus(); const timer = setInterval(draw, 1000);
+  const key = (e) => { if (e.metaKey || e.ctrlKey || e.altKey) return; e.preventDefault(); e.stopImmediatePropagation(); if (['Enter', 'Escape', ' '].includes(e.key) && !e.repeat) done(); };
+  const done = () => { clearInterval(timer); removeEventListener('keydown', key, true); $('b-watch').onclick = null; cover('brief', false); saveWatch(); then(); };
+  addEventListener('keydown', key, true); $('b-watch').onclick = done;
 }
 // ---- home, fighters, traffic advisories, radio, replay, wall display, morning report
 let home = (() => { try { return JSON.parse(localStorage.getItem('osn.home')); } catch { return null; } })(), homeR = null, escorts = [], marks = null, replay = null, wall = null, reported = false;
 const radio = createRadio({ bases: () => E?.bases || [] });
 function setHome(p) { home = p; try { if (p) localStorage.setItem('osn.home', JSON.stringify(p)); else localStorage.removeItem('osn.home'); } catch { /* storage blocked */ } hud.setNight(E, fleetLayer); renderEvents(); renderTrack(); renderHome(simMin()); }
 function homeEvents() {
-  escorts = planEscorts(E); reported = false; advised.clear();
+  escorts = planEscorts(E); reported = false; advised.clear(); spaceSaid = '';
   homeR = home && result ? trackPlace(home, { data, homes: result.homes, routes, E }) : null; if (!homeR) return [];
   const target = { kind: 'point', lat: home.lat, lon: home.lon }, name = home.name.toUpperCase();
   if (homeR.t == null) return [{ t: homeR.close, level: 'warning', kind: 'home', text: `HOME ${name} MISSED`, target }];
@@ -296,7 +351,7 @@ function plotHazards() { hazardLayer?.set(world.hazards(), (world.st.alerts?.ale
 let worldShown = '';
 function renderWorld() {
   const el = $(page === 14 ? 'air' : 'world'), d = globe.camera.position.clone().normalize(), ax = [0, 90].map((o) => latLonToXYZ(0, o, 1)), dot = (q) => d.x * q[0] + d.z * q[2];
-  const h = page === 14 ? airHTML(world, E?.bases || [], realTraffic, { lat: (Math.asin(d.y) * 180) / Math.PI, lon: (Math.atan2(dot(ax[1]), dot(ax[0])) * 180) / Math.PI }) : weatherHTML(world, E?.bases || []);
+  const h = page === 14 ? airHTML(world, E?.bases || [], realTraffic, { lat: (Math.asin(d.y) * 180) / Math.PI, lon: (Math.atan2(dot(ax[1]), dot(ax[0])) * 180) / Math.PI }) : weatherHTML(world, E?.bases || [], Date.now(), relays());
   if (worldShown !== h || !el.innerHTML) { worldShown = h; el.innerHTML = h; } headline();
 }
 // a line in these tables: go to that place or aircraft
@@ -354,7 +409,7 @@ function tick() {
   if (now - lastPanel < 100) return;
   lastPanel = now;
   board?.tick(); renderTraffic();
-  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin); renderHome(tMin); advise(tMin); renderReport(tMin);
+  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin); renderHome(tMin); advise(tMin); adviseSpace(tMin); renderReport(tMin); runTeletype(tMin);
   if (replay && tMin >= replay.end) endReplay();
   renderRoutesNow(tMin, rs);
   renderDashboardNow(tMin);
@@ -733,6 +788,7 @@ function applyLayer(cb) {
   else if (['e25', 'rq24', 'tinsel', 'hh28'].includes(cb.name)) supportLayer?.setVisible(cb.name, cb.checked);
   else if (cb.name === 'airtraffic') trafficLayer?.show(cb.checked);
   else if (cb.name === 'hazards') hazardLayer?.show(cb.checked);
+  else if (cb.name === 'aurora') auroraLayer?.show(cb.checked);
   else globe.setLayer(cb.name, cb.checked);
   if (cb.name === 'heat') $('legend').hidden = !cb.checked;
 }
@@ -1192,7 +1248,7 @@ function buildPages() {
   document.querySelectorAll('#styles button').forEach((b) => { b.setAttribute('aria-pressed', String((b.dataset.style === 'color') === COLOR)); b.addEventListener('click', () => { if (b.getAttribute('aria-pressed') !== 'true') setStyle(b.dataset.style); }); });
   $('b-reboot').addEventListener('click', () => { startBoot({ replay: true }); });
   con = createConsole(cmdApi);
-  board = createBoard({ rain: () => layerBox('rain').checked && world.st.rain, hazards: () => (layerBox('hazards').checked ? world.hazards() : []), traffic: () => (layerBox('airtraffic').checked ? realTraffic : []), home: () => homeR && home, fighters, E: () => E, fleet: () => fleetLayer, simMin: () => simMin(), delivered: (t) => hud?.ledger()?.deliveredBy(t) || 0, waiting, ack });
+  board = createBoard({ space: spaceLines, clocks: () => clocks(simMs, homeR && { name: home.name, off: homeR.off }), rain: () => layerBox('rain').checked && world.st.rain, hazards: () => (layerBox('hazards').checked ? world.hazards() : []), traffic: () => (layerBox('airtraffic').checked ? realTraffic : []), home: () => homeR && home, fighters, E: () => E, fleet: () => fleetLayer, simMin: () => simMin(), delivered: (t) => hud?.ledger()?.deliveredBy(t) || 0, waiting, ack });
   addEventListener('click', (e) => { const b = e.target.closest?.('[data-goto]'); if (b) setPage(Number(b.dataset.goto)); });
   addEventListener('keydown', (e) => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.metaKey || e.ctrlKey || e.altKey || !$('auth').hidden) return; if (e.code === 'KeyB') setPage(page === 11 ? 1 : 11); if (e.code === 'KeyM') setPage(page === 12 ? 1 : 12); if (e.code === 'KeyW') setPage(page === 13 ? 1 : 13); if (e.code === 'KeyA') setPage(page === 14 ? 1 : 14); });
   $('traffic').addEventListener('click', (e) => { if (e.target.dataset.ack) ack(e.target.dataset.ack); });
@@ -1207,7 +1263,7 @@ function buildPages() {
   $('tr-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) track(found[Number(li.dataset.k)]); });
   $('tr-card').addEventListener('click', (e) => { const w = e.target.dataset.go; if (w) goTracked(w); });
   const q = Number(new URLSearchParams(location.search).get('page')); setPage(q >= 1 && q <= 15 ? q : 1);
-  $('b-replay').addEventListener('click', startReplay); $('b-wall').addEventListener('click', startWall); $('b-print').addEventListener('click', () => print()); $('b-radio').addEventListener('click', toggleRadio);
+  $('b-replay').addEventListener('click', startReplay); $('b-wall').addEventListener('click', startWall); $('b-print').addEventListener('click', () => print()); $('b-radio').addEventListener('click', toggleRadio); $('b-teletype').addEventListener('click', toggleTeletype); $('b-teletype').setAttribute('aria-pressed', String(ttPref()));
   $('home-row').addEventListener('click', (e) => { if (e.target.dataset.home) setHome(e.target.dataset.home === 'set' ? tracked?.p || null : null); }); for (const id of ['world', 'air']) $(id).addEventListener('click', flyRow); windows = initWindows();
   $('b-windows').addEventListener('click', () => windows.reset());
 }
@@ -1280,9 +1336,9 @@ function renderTraffic(force = false) {
 // two codes from tonight's card, one for each officer. There is no way round it: until both are right the clock is held
 // and the rest of the page is covered and inert. On Christmas the clock then picks up the real time.
 function gate(on) {
-  $('auth').hidden = !on;
-  for (const el of document.body.children) if (!['auth', 'boot'].includes(el.id)) el.inert = on;
+  cover('auth', on);
 }
+function cover(id, on) { $(id).hidden = !on; for (const el of document.body.children) if (![id, 'boot'].includes(el.id)) el.inert = on; }
 addEventListener('keydown', (e) => {
   if ($('auth').hidden || !$('boot').hidden || e.metaKey || e.ctrlKey || e.altKey || $('auth').contains(e.target)) return;
   e.preventDefault(); e.stopImmediatePropagation(); (['auth-a', 'auth-b'].map($).find((x) => !x.disabled))?.focus();
@@ -1304,7 +1360,10 @@ function authorize(start = true) {
     // with the jets already up (Christmas, opened late) there is no launch left to order, so no message goes out
     if (simMin() < Math.min(...E.sectors.map((s) => s.t_depart))) { authorizedAt = simMin(); traffic = null; }
     msg.textContent = `\nCODE B VALID. AUTHORIZED ${dtg(E.time_base_utc, simMin())}.`;
-    setTimeout(() => { close(); if (start && !(liveWanted && goLive())) setPlaying(true); }, 1200);
+    setTimeout(() => {
+      close(); const go = () => { if (start && !(liveWanted && goLive())) setPlaying(true); };
+      if (lastWatch && Date.now() - lastWatch.at >= AWAY_MS) showBrief(lastWatch, go); else go();
+    }, 1200);
   };
   el.onsubmit = (e) => { e.preventDefault(); check(); };
   el.onkeydown = (e) => { e.stopPropagation(); if (/^F\d+$/.test(e.key)) e.preventDefault(); };
@@ -1395,14 +1454,15 @@ const cmdApi = {
     if (isChristmas() && !query('seed')) return 'NOT ON 24 AND 25 DEC. BASES CLOSE ON ACTUAL WEATHER.';
     if (replanning) return 'REPLANNING. STAND BY.';
     if (sc.orders) sc.orders.value = [];
-    useNight(n || drawNight()); orderResults.clear(); acked.clear(); const out = await replan(`NIGHT ${night.n}.`); renderSource(); return out;
+    useNight(n || drawNight()); orderResults.clear(); acked.clear(); printed.clear(); ttLast = null; const out = await replan(`NIGHT ${night.n}.`); renderSource(); return out;
   },
   async home({ town }) {
     if (!town) return homeR ? $('home-line').textContent : 'NO HOME SET';
     if (town === 'OFF') { setHome(null); return 'HOME CLEARED'; }
     const x = await searchTown(town); if (!x) return `${town}: NOT FOUND`; setHome(x.place); return $('home-line').textContent;
   },
-  replay() { con.close(); startReplay(); return null; }, report() { setPage(15); return null; }, wall() { startWall(); return null; }, radio: () => toggleRadio(),
+  replay() { con.close(); startReplay(); return null; }, report() { setPage(15); return null; }, wall() { startWall(); return null; }, radio: () => toggleRadio(), teletype: () => toggleTeletype(),
+  brief() { if (!lastWatch) return 'NO PREVIOUS WATCH'; const p = playing, l = live; con.close(); setPlaying(false); showBrief(lastWatch, () => { if (l) goLive(); else setPlaying(p); }); return null; },
   weather() { setPage(13); return null; }, air() { setPage(14); return null; }, windows() { windows.reset(); return 'WINDOWS PUT BACK'; },
   board() { setPage(11); return null; }, traffic() { setPage(12); return null; }, authorize() { con.close(); authorize(); return null; },
   ack() { const m = waiting(simMin()).at(-1); if (!m) return 'NOTHING TO ACKNOWLEDGE'; ack(m.key); return `ACKNOWLEDGED NR ${String(m.nr).padStart(4, '0')} ${m.subj}`; },

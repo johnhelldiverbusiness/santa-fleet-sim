@@ -17,10 +17,11 @@
 <body>
 <div id="boot" aria-live="off"><pre id="boot-text"></pre><div id="boot-box" hidden><div class="bb-class">TOP SECRET NOFORN</div><canvas id="boot-mark" width="64" height="64" aria-hidden="true"></canvas><div class="bb-name">NORAD</div><div class="bb-prog">SILENT NIGHT</div><div class="bb-row"><span>Release 4.2</span><span>427M / 07</span></div><div id="boot-status">Loading</div></div></div>
 <form id="auth" hidden autocomplete="off"><pre id="auth-text"></pre><div>MISSION COMMANDER  CODE A <input id="auth-a" maxlength="4" aria-label="Code A" spellcheck="false"></div><div>LAUNCH OFFICER     CODE B <input id="auth-b" maxlength="4" aria-label="Code B" spellcheck="false" disabled></div><pre id="auth-msg" role="status"></pre><button type="submit" hidden></button></form>
+<div id="brief" hidden><pre id="brief-text"></pre><button id="b-watch">Assume watch</button></div>
 <div id="banner" role="banner"><span>NORAD CMC</span><span>TOP SECRET NOFORN</span><span id="b-screen"></span></div>
 <div id="status-row"><span id="m-clock">-</span><span id="goto"><button data-goto="11" title="Key B">War room</button> <button data-goto="12" title="Key M">Messages</button> <button data-goto="13" title="Key W">Weather</button> <button data-goto="14" title="Key A">Air</button></span><span id="m-done"></span></div>
 <main id="app" data-page="1">
-  <div id="board" hidden><div id="board-left"><canvas id="board-map" aria-label="World map with tonight's aircraft"></canvas><div id="board-alert" role="alert" hidden><span id="board-alert-text"></span><button id="board-ack">Ack</button></div><div id="board-zoom" hidden>CLICK MAP FOR WORLD</div><pre id="board-con"></pre><pre id="board-text"></pre></div><pre id="board-bases"></pre></div>
+  <div id="board" hidden><div id="board-left"><canvas id="board-map" aria-label="World map with tonight's aircraft"></canvas><div id="board-alert" role="alert" hidden><span id="board-alert-text"></span><button id="board-ack">Ack</button></div><div id="board-zoom" hidden>CLICK MAP FOR WORLD</div><div id="board-clocks"></div><pre id="board-con"></pre><pre id="board-text"></pre></div><pre id="board-bases"></pre></div>
   <div id="globe-wrap">
     <canvas id="globe" aria-label="Globe"></canvas>
     <div id="reticle" hidden aria-hidden="true"><i></i><span></span></div>
@@ -28,6 +29,7 @@
     <section id="feed" aria-label="Alert feed"><header><span>ALERT FEED</span><span id="feed-count"></span></header><ol id="feed-list"></ol></section>
     <div id="radar-wrap"><canvas id="radar" width="96" height="96" aria-label="Radar around the selected aircraft"></canvas><div class="cap" id="radar-cap">NO TRACK</div></div>
     <div id="refuel-cam" hidden><canvas id="refuel-canvas"></canvas><div class="cap" id="refuel-cap"></div></div>
+    <section id="teletype" hidden aria-label="Teletype"><header><span>TELETYPE</span></header><pre id="tt-out"></pre></section>
     <div id="home-line" hidden></div>
     <div id="legend" aria-label="Heat map legend" hidden><div>Homes per cell</div><div id="legend-ramp"></div></div>
     <div id="cell-info" hidden></div>
@@ -217,7 +219,7 @@
   </div>
   <div class="page" data-page="10" hidden>
     <h1>Setup</h1>
-    <section><h2>Map layers</h2><fieldset id="layers"><label><input type="checkbox" name="airtraffic" checked> Civil air traffic</label><label><input type="checkbox" name="rain" checked> Rain and snow</label><label><input type="checkbox" name="hazards" checked> Hazard areas</label><label><input type="checkbox" name="lights"> City lights</label><label><input type="checkbox" name="band" checked> Midnight band</label><label><input type="checkbox" name="window" checked> Window open</label><label><input type="checkbox" name="heat"> Homes heat map</label><label><input type="checkbox" name="routes"> Routes</label><label><input type="checkbox" name="jets" checked> Jets</label><label><input type="checkbox" name="tankers" checked> Tankers and tracks</label><label><input type="checkbox" name="bases" checked> Bases</label><label><input type="checkbox" name="reindeer" checked> Original sleigh</label><label><input type="checkbox" name="e25" checked> E-25 command</label><label><input type="checkbox" name="rq24"> RQ-24 scouts</label><label><input type="checkbox" name="tinsel"> Tinsel relays</label><label><input type="checkbox" name="hh28"> HH-28 rescue cover</label><label><input type="checkbox" name="basefuel"> Base fuel level</label><label><input type="checkbox" name="borders" checked> Borders</label></fieldset></section>
+    <section><h2>Map layers</h2><fieldset id="layers"><label><input type="checkbox" name="airtraffic" checked> Civil air traffic</label><label><input type="checkbox" name="rain" checked> Rain and snow</label><label><input type="checkbox" name="hazards" checked> Hazard areas</label><label><input type="checkbox" name="aurora" checked> Aurora</label><label><input type="checkbox" name="lights"> City lights</label><label><input type="checkbox" name="band" checked> Midnight band</label><label><input type="checkbox" name="window" checked> Window open</label><label><input type="checkbox" name="heat"> Homes heat map</label><label><input type="checkbox" name="routes"> Routes</label><label><input type="checkbox" name="jets" checked> Jets</label><label><input type="checkbox" name="tankers" checked> Tankers and tracks</label><label><input type="checkbox" name="bases" checked> Bases</label><label><input type="checkbox" name="reindeer" checked> Original sleigh</label><label><input type="checkbox" name="e25" checked> E-25 command</label><label><input type="checkbox" name="rq24"> RQ-24 scouts</label><label><input type="checkbox" name="tinsel"> Tinsel relays</label><label><input type="checkbox" name="hh28"> HH-28 rescue cover</label><label><input type="checkbox" name="basefuel"> Base fuel level</label><label><input type="checkbox" name="borders" checked> Borders</label></fieldset></section>
     <section><h2>Display and sound</h2>
       <div class="btn-row" id="styles" role="group" aria-label="Style"><span class="lbl">Style</span><button data-style="military">Military</button><button data-style="color">Color</button></div>
       <div class="btn-row" id="monitors" role="group" aria-label="Monitor"><span class="lbl">Monitor</span><button data-monitor="ega" aria-pressed="true">Grey</button><button data-monitor="green" aria-pressed="false">Green</button><button data-monitor="amber" aria-pressed="false">Amber</button></div>
@@ -225,7 +227,8 @@
         <button id="fx-scanlines" aria-pressed="true" title="Scanlines, dot mask, rounded corners and flicker">CRT</button>
         <button id="fx-bloom" aria-pressed="true" title="Phosphor glow">Glow</button>
         <button id="fx-motion" aria-pressed="false" title="No flicker, blinking or automatic camera moves">Calm</button>
-        <button id="fx-sound" aria-pressed="false" title="PC speaker">Speaker</button><button id="b-radio" aria-pressed="false" title="Alerts read aloud">Radio</button></div>
+        <button id="fx-sound" aria-pressed="false" title="PC speaker">Speaker</button></div>
+      <div class="btn-row"><span class="lbl">Alerts</span><button id="b-teletype" aria-pressed="true" title="Urgent messages print on the globe">Teletype</button><button id="b-radio" aria-pressed="false" title="Alerts read aloud">Radio</button></div>
       <div class="btn-row"><span class="lbl">Show</span><button id="b-replay">Replay 60 sec</button><button id="b-wall">Wall display</button><button data-goto="15">Morning report</button></div>
       <div class="btn-row"><span class="lbl">Boot</span><button id="b-reboot">Run</button></div>
       <div class="btn-row"><span class="lbl">Windows</span><button id="b-windows">Put back</button></div></section>

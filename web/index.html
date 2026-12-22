@@ -6,26 +6,30 @@
 <title>Operation Silent Night</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/ibm-ega-8x14.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="css/ega.css">
+<link rel="stylesheet" id="css" href="css/ega.css">
+<link rel="stylesheet" href="css/ops.css">
+<script>/* the color look swaps the stylesheet before anything is drawn (theme.js) */
+(() => { let s = new URLSearchParams(location.search).get('style'); try { s ||= localStorage.getItem('osn.style'); } catch {} if (s === 'color') document.getElementById('css').href = 'css/color.css'; })();</script>
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.js", "three/addons/controls/OrbitControls.js": "./vendor/three/OrbitControls.js" } }
 </script>
 </head>
 <body>
 <div id="boot" aria-live="off"><pre id="boot-text"></pre><div id="boot-box" hidden><div class="bb-class">TOP SECRET</div><div class="bb-name">SILENT NIGHT</div><div>Mission Control System</div><div class="bb-row"><span>Release 4.2</span><span>Terminal 07</span></div><div>North Pole Operations Center</div><div id="boot-status">Starting</div></div></div>
-<div id="banner" role="banner">TOP SECRET <span class="sep">//</span> NORTH POLE EYES ONLY<span class="tail"> <span class="sep">//</span> OPERATION SILENT NIGHT</span></div>
-<div id="status-row"><span id="m-clock">-</span><span id="m-local"></span><span id="m-done"></span></div>
+<form id="auth" hidden autocomplete="off"><pre id="auth-text"></pre><div>MISSION COMMANDER  CODE A <input id="auth-a" maxlength="4" aria-label="Code A" spellcheck="false"></div><div>LAUNCH OFFICER     CODE B <input id="auth-b" maxlength="4" aria-label="Code B" spellcheck="false" disabled></div><pre id="auth-msg" role="status"></pre><button type="submit" hidden></button><button type="button" id="auth-hold">Esc: hold the launch</button></form>
+<div id="banner" role="banner"><span>SILENT NIGHT</span><span>TOP SECRET</span><span id="b-screen"></span></div>
+<div id="status-row"><span id="m-clock">-</span><span id="m-done"></span></div>
 <main id="app" data-page="1">
+  <div id="board" hidden><div id="board-left"><canvas id="board-map" aria-label="World map with tonight's aircraft"></canvas><div id="board-alert" role="alert" hidden><span id="board-alert-text"></span><button id="board-ack">Ack</button></div><div id="board-zoom" hidden>CLICK MAP FOR WORLD</div><pre id="board-con"></pre><pre id="board-text"></pre></div><pre id="board-bases"></pre></div>
   <div id="globe-wrap">
     <canvas id="globe" aria-label="Globe"></canvas>
     <div id="reticle" hidden aria-hidden="true"><i></i><span></span></div>
-    <div id="cam-modes" role="group" aria-label="Camera"><button data-cam="free" aria-pressed="true" title="Key 0: drag to turn">Free</button><button data-cam="orbit" aria-pressed="false" title="Key 1: slow orbit">Orbit</button><button data-cam="follow" aria-pressed="false" title="Key 2: follow the selected aircraft">Follow</button><button data-cam="refuel" aria-pressed="false" title="Key 3: close-up of a refueling">Refuel</button><button data-cam="cinematic" aria-pressed="false" title="Key 4: cut between the night's real moments">Cinema</button></div>
+    <div id="cam-modes" role="group" aria-label="Camera"><button data-cam="free" aria-pressed="true" title="Key 0: drag to turn">Free</button><button data-cam="orbit" aria-pressed="false" title="Key 1: slow orbit">Orbit</button><button data-cam="follow" aria-pressed="false" title="Key 2: follow the selected aircraft">Follow</button><button data-cam="refuel" aria-pressed="false" title="Key 3: close-up of a refueling">Refuel</button><button data-goto="11" title="Key B">Board</button><button data-goto="12" title="Key M">Messages</button></div>
     <section id="feed" aria-label="Alert feed"><header><span>ALERT FEED</span><span id="feed-count"></span></header><ol id="feed-list"></ol></section>
     <div id="radar-wrap"><canvas id="radar" width="96" height="96" aria-label="Radar around the selected aircraft"></canvas><div class="cap" id="radar-cap">NO TRACK</div></div>
     <div id="refuel-cam" hidden><canvas id="refuel-canvas"></canvas><div class="cap" id="refuel-cap"></div></div>
     <div id="legend" aria-label="Heat map legend" hidden><div>Homes per 0.25° cell</div><div id="legend-ramp"></div></div>
     <div id="cell-info" hidden></div>
-    <div id="caption" hidden></div>
     <div id="loading">Loading population grid...</div>
   </div>
   <aside id="panel" hidden>
@@ -33,20 +37,20 @@
     <h1>Tonight</h1>
     <section class="mission"><h2>Mission</h2><div class="tiles inner" id="m-tiles"></div></section>
     <section class="now">
-      <h2>Right now</h2>
+      <h2>Current status</h2>
       <div class="tiles">
-        <div class="tile"><div class="tile-label">Homes with window open</div><div class="tile-value" id="n-open">-</div><div class="tile-sub" id="n-open-sub"></div></div>
-        <div class="tile"><div class="tile-label">Homes whose window has closed</div><div class="tile-value" id="n-closed">-</div><div class="tile-sub" id="n-closed-sub"></div></div>
+        <div class="tile"><div class="tile-label">Homes, window open</div><div class="tile-value" id="n-open">-</div><div class="tile-sub" id="n-open-sub"></div></div>
+        <div class="tile"><div class="tile-label">Homes, window closed</div><div class="tile-value" id="n-closed">-</div><div class="tile-sub" id="n-closed-sub"></div></div>
         <div class="tile"><div class="tile-label">Homes delivered</div><div class="tile-value" id="d-homes">-</div><div class="tile-sub" id="d-homes-sub"></div></div>
-        <div class="tile"><div class="tile-label">Homes per second now</div><div class="tile-value" id="d-rate">-</div><div class="tile-sub">10-min average</div></div>
+        <div class="tile"><div class="tile-label">Homes per second</div><div class="tile-value" id="d-rate">-</div><div class="tile-sub">10-min average</div></div>
         <div class="tile"><div class="tile-label">Jets airborne</div><div class="tile-value" id="d-jets">-</div><div class="tile-sub" id="d-jets-sub"></div></div>
         <div class="tile"><div class="tile-label">Tankers airborne</div><div class="tile-value" id="d-tankers">-</div><div class="tile-sub" id="d-tankers-sub"></div></div>
-        <div class="tile"><div class="tile-label">Aircraft on the ground</div><div class="tile-value" id="d-ground">-</div><div class="tile-sub" id="d-ground-sub"></div></div>
-        <div class="tile"><div class="tile-label">Ground crew at work</div><div class="tile-value" id="d-crew">-</div><div class="tile-sub" id="d-crew-sub"></div></div>
-        <div class="tile"><div class="tile-label">Regions that missed their window</div><div class="tile-value" id="d-missed">-</div><div class="tile-sub" id="d-missed-sub"></div></div>
-        <div class="tile"><div class="tile-label">Support aircraft working</div><div class="tile-value" id="d-support">-</div><div class="tile-sub" id="d-support-sub"></div></div>
-        <div class="tile"><div class="tile-label">Fuel passed by tankers</div><div class="tile-value" id="d-fuel">-</div><div class="tile-sub">so far tonight</div></div>
-        <div class="tile"><div class="tile-label">Local midnight in</div><div class="tile-value" id="n-mid">-</div><div class="tile-sub">nearest offset to 00:00</div></div>
+        <div class="tile"><div class="tile-label">Acft on ground</div><div class="tile-value" id="d-ground">-</div><div class="tile-sub" id="d-ground-sub"></div></div>
+        <div class="tile"><div class="tile-label">Ground crew working</div><div class="tile-value" id="d-crew">-</div><div class="tile-sub" id="d-crew-sub"></div></div>
+        <div class="tile"><div class="tile-label">Regions missed</div><div class="tile-value" id="d-missed">-</div><div class="tile-sub" id="d-missed-sub"></div></div>
+        <div class="tile"><div class="tile-label">Support acft working</div><div class="tile-value" id="d-support">-</div><div class="tile-sub" id="d-support-sub"></div></div>
+        <div class="tile"><div class="tile-label">Fuel transferred</div><div class="tile-value" id="d-fuel">-</div><div class="tile-sub">so far tonight</div></div>
+        <div class="tile"><div class="tile-label">Local midnight</div><div class="tile-value" id="n-mid">-</div><div class="tile-sub">nearest offset to 00:00</div></div>
         <div class="tile"><div class="tile-label">Sun overhead</div><div class="tile-value small" id="n-sun">-</div><div class="tile-sub">subsolar point</div></div>
       </div>
     </section>
@@ -54,7 +58,7 @@
       <div class="tile"><div class="tile-label">Homes to visit</div><div class="tile-value" id="t-homes">-</div><div class="tile-sub" id="t-homes-sub"></div></div>
       <div class="tile"><div class="tile-label">Children under 18</div><div class="tile-value" id="t-kids">-</div><div class="tile-sub" id="t-kids-sub"></div></div>
       <div class="tile"><div class="tile-label">Delivery window</div><div class="tile-value" id="t-window">-</div><div class="tile-sub" id="t-window-sub"></div></div>
-      <div class="tile"><div class="tile-label">Population (GHSL 2025)</div><div class="tile-value" id="t-pop">-</div><div class="tile-sub" id="t-pop-sub"></div></div>
+      <div class="tile"><div class="tile-label">Population 2025</div><div class="tile-value" id="t-pop">-</div><div class="tile-sub" id="t-pop-sub"></div></div>
     </div></section>
   </div>
   <div class="page" data-page="3" hidden>
@@ -63,9 +67,9 @@
   </div>
   <div class="page" data-page="4" hidden>
     <h1>Fleet</h1>
+    <div class="actions"><a href="viewer.html">[AIRCRAFT RECOGNITION DATA]</a></div>
     <section>
       <h2>Fuel, tankers and bases</h2>
-      <p class="hint">With the current layers. Jets leave the route at bingo fuel, glide down to a KC-25 at Mach 0.8 / 7,600 m, refill on the boom and climb back.</p>
       <div class="tiles inner">
         <div class="tile"><div class="tile-label">SR-72S jets</div><div class="tile-value" id="f-jets">-</div><div class="tile-sub" id="f-jets-sub"></div></div>
         <div class="tile"><div class="tile-label">KC-25 tankers</div><div class="tile-value" id="f-tankers">-</div><div class="tile-sub" id="f-tankers-sub"></div></div>
@@ -85,7 +89,6 @@
     </section>
     <section>
       <h2>Support fleet</h2>
-      <p class="hint">Each fleet is sized from tonight's simulated aircraft, bases and crews, with the current realism layers.</p>
       <div class="tiles">
         <div class="tile"><div class="tile-label">Support aircraft</div><div class="tile-value" id="s-total">-</div><div class="tile-sub" id="s-total-sub"></div></div>
       </div>
@@ -93,7 +96,6 @@
     </section>
     <section>
       <h2>Routes</h2>
-      <p class="hint">Route length, and the fleet it would take from length and speed alone.</p>
       <div class="tiles inner">
         <div class="tile"><div class="tile-label">SR-72S jets needed</div><div class="tile-value" id="r-fleet">-</div><div class="tile-sub" id="r-fleet-sub"></div></div>
         <div class="tile"><div class="tile-label">Total delivery route</div><div class="tile-value" id="r-km">-</div><div class="tile-sub" id="r-km-sub"></div></div>
@@ -105,7 +107,6 @@
       <div id="jet-chart" role="img" aria-label="Line chart of jets busy over the night"></div>
       <div id="jet-chart-table" hidden></div>
       <div class="section-head"><h3>Cluster size</h3></div>
-      <p class="hint">Bigger clusters mean fewer release points and shorter routes, but presents must glide farther.</p>
       <div id="r-sens"></div>
       <div class="section-head"><h3>Routes by UTC offset</h3><button class="link" data-toggle="r-groups">Show table</button></div>
       <div id="r-groups" hidden></div>
@@ -114,20 +115,17 @@
   <div class="page" data-page="5" hidden>
     <h1>Events and orders</h1>
     <section><h2>Tonight's events</h2>
-      <p class="hint">Storms, jet failures, ejections and rescues in tonight's night. Click a line to go to that moment.</p>
       <div class="tiles inner" id="ev-tiles"></div>
       <ul class="log" id="ev-list"></ul></section>
-    <section><h2>Commander</h2>
-      <p class="hint">Give an order now and the rest of the night is planned again. What has already happened stays as it was.</p>
+    <section><h2>Orders</h2>
       <div class="btn-row"><span class="lbl">Base</span><select id="cmd-base" aria-label="Base"></select></div>
       <div class="btn-row"><span class="lbl">Hours</span><select id="cmd-hours" aria-label="Hours"><option>3</option><option selected>6</option><option>9</option><option>12</option></select></div>
-      <div class="btn-row"><button id="cmd-close">Close the base</button><button id="cmd-storm">Send a storm</button></div>
+      <div class="btn-row"><button id="cmd-close">Close the base</button><button id="cmd-storm">Close for weather</button></div>
       <div class="btn-row"><button id="cmd-recall">Recall the selected jet</button><button id="cmd-cancel">Cancel last order</button></div>
       <p class="hint" id="cmd-status" role="status"></p>
       <ul class="log" id="cmd-list"></ul></section>
     <section>
-      <h2>Things going wrong</h2>
-      <p class="hint">Random breakdowns, ejections, storms, network outages and naughty-list changes, each with a response, over many simulated nights. A night is perfect if every present lands inside its home's window.</p>
+      <h2>Random events</h2>
       <p class="hint" id="mc-status" role="status">Waiting for the night to finish...</p>
       <div class="tiles inner" id="mc-tiles"></div>
       <div class="section-head"><h3>Spares against the chance of a perfect night</h3><button class="link" data-toggle="mc-curve-table">Show table</button></div>
@@ -143,8 +141,7 @@
   <div class="page" data-page="6" hidden>
     <h1>Logistics</h1>
     <section>
-      <h2>Logistics</h2>
-      <p class="hint">Fuel supply chain, bases, people, maintenance, the season timeline and the cost, for tonight's simulated fleet.</p>
+      <h2>Summary</h2>
       <div class="tiles inner" id="l-tiles"></div>
       <h3>Fuel supply chain</h3>
       <div id="l-supply"></div>
@@ -174,11 +171,9 @@
     <h1>Realism</h1>
     <section>
       <h2>Realism layers</h2>
-      <p class="hint">Each layer is a toggle; the night is re-simulated in your browser when you change one. Layer 1 is the route itself, measured on real population data.</p>
       <div id="realism-controls" class="realism-controls"></div>
       <p class="hint" id="realism-status" role="status"></p>
       <div class="section-head"><h3>What each layer adds to the fleet</h3><button class="link" data-toggle="bd-table">Show table</button></div>
-      <p class="hint">Layers added one at a time in this order, all other settings as configured. Order matters: a layer added later is costed on top of the earlier ones.</p>
       <div class="legend-row" data-legend="bd-chart"></div>
       <p class="hint" id="bd-status" role="status"></p>
       <div id="bd-chart" role="img" aria-label="Bar chart of aircraft needed as each realism layer is added"></div>
@@ -189,12 +184,10 @@
     </section>
   </div>
   <div class="page" data-page="8" hidden>
-    <h1>Santa tracker</h1>
-    <section><h2>Where is Santa?</h2>
-      <p class="hint">Type your town, or a latitude and longitude such as 51.5, -0.1. The answer is tonight's simulated delivery to your part of the map.</p>
-      <form id="tr-form"><label for="tr-in">Town:</label> <input type="text" id="tr-in" autocomplete="off" spellcheck="false" maxlength="40"> <button>Find</button></form>
-      <ul class="log" id="tr-list"></ul><div id="tr-card" aria-live="polite"></div>
-      <p class="hint">Towns: Natural Earth, public domain.</p></section>
+    <h1>Delivery lookup</h1>
+    <section><h2>Delivery time by town</h2>
+      <form id="tr-form"><label for="tr-in">Town or lat, lon:</label> <input type="text" id="tr-in" autocomplete="off" spellcheck="false" maxlength="40"> <button>Find</button></form>
+      <ul class="log" id="tr-list"></ul><div id="tr-card" aria-live="polite"></div></section>
   </div>
   <div class="page" data-page="9" hidden>
     <h1>Checks</h1>
@@ -211,7 +204,6 @@
         <h2>Homes by UTC offset</h2>
         <button class="link" id="toggle-table" aria-pressed="false">Show table</button>
       </div>
-      <p class="hint">Earliest zone on the left. Each zone's window opens at local 22:00.</p>
       <div id="offset-chart" role="img" aria-label="Bar chart of homes to visit by UTC offset"></div>
       <div id="offset-table" hidden></div>
     </section>
@@ -222,9 +214,10 @@
   </div>
   <div class="page" data-page="10" hidden>
     <h1>Setup</h1>
-    <section><h2>Map layers</h2><fieldset id="layers"><label><input type="checkbox" name="lights" checked> City lights</label><label><input type="checkbox" name="band" checked> Midnight band</label><label><input type="checkbox" name="window" checked> Window open</label><label><input type="checkbox" name="heat"> Homes heat map</label><label><input type="checkbox" name="routes" checked> Routes</label><label><input type="checkbox" name="jets" checked> Jets</label><label><input type="checkbox" name="tankers" checked> Tankers and tracks</label><label><input type="checkbox" name="bases" checked> Bases</label><label><input type="checkbox" name="reindeer" checked> Original sleigh</label><label><input type="checkbox" name="e25" checked> E-25 command</label><label><input type="checkbox" name="rq24" checked> RQ-24 scouts</label><label><input type="checkbox" name="tinsel"> Tinsel relays</label><label><input type="checkbox" name="hh28"> HH-28 rescue cover</label><label><input type="checkbox" name="basefuel"> Base fuel level</label><label><input type="checkbox" name="borders" checked> Borders</label></fieldset></section>
+    <section><h2>Map layers</h2><fieldset id="layers"><label><input type="checkbox" name="lights"> City lights</label><label><input type="checkbox" name="band" checked> Midnight band</label><label><input type="checkbox" name="window" checked> Window open</label><label><input type="checkbox" name="heat"> Homes heat map</label><label><input type="checkbox" name="routes"> Routes</label><label><input type="checkbox" name="jets" checked> Jets</label><label><input type="checkbox" name="tankers" checked> Tankers and tracks</label><label><input type="checkbox" name="bases" checked> Bases</label><label><input type="checkbox" name="reindeer" checked> Original sleigh</label><label><input type="checkbox" name="e25" checked> E-25 command</label><label><input type="checkbox" name="rq24"> RQ-24 scouts</label><label><input type="checkbox" name="tinsel"> Tinsel relays</label><label><input type="checkbox" name="hh28"> HH-28 rescue cover</label><label><input type="checkbox" name="basefuel"> Base fuel level</label><label><input type="checkbox" name="borders" checked> Borders</label></fieldset></section>
     <section><h2>Display and sound</h2>
-      <div class="btn-row" id="monitors" role="group" aria-label="Monitor"><span class="lbl">Monitor</span><button data-monitor="ega" aria-pressed="true">EGA color</button><button data-monitor="green" aria-pressed="false">Green</button><button data-monitor="amber" aria-pressed="false">Amber</button></div>
+      <div class="btn-row" id="styles" role="group" aria-label="Style"><span class="lbl">Style</span><button data-style="military">Military</button><button data-style="color">Color</button></div>
+      <div class="btn-row" id="monitors" role="group" aria-label="Monitor"><span class="lbl">Monitor</span><button data-monitor="ega" aria-pressed="true">Grey</button><button data-monitor="green" aria-pressed="false">Green</button><button data-monitor="amber" aria-pressed="false">Amber</button></div>
       <div class="btn-row" id="fx-toggles" role="group" aria-label="Display settings"><span class="lbl">Tube</span>
         <button id="fx-scanlines" aria-pressed="true" title="Scanlines, dot mask, rounded corners and flicker">CRT</button>
         <button id="fx-bloom" aria-pressed="true" title="Phosphor glow">Glow</button>
@@ -236,19 +229,23 @@
       <p class="hint" id="m-status" role="status"></p></section>
     <section>
       <label class="slider-row">
-        <span>Santa-visit share, global multiplier</span>
+        <span>Visit share, all regions</span>
         <output id="o-mult">1.00x</output>
       </label>
       <input type="range" id="s-mult" min="0" max="2" step="0.01" value="1">
-      <p class="hint">Multiplies every regional and country share in <code>scenario.json</code>; each result is capped at 100%.</p>
     </section>
+  </div>
+  <div class="page" data-page="12" hidden>
+    <h1>Message traffic</h1>
+    <div class="actions"><button data-goto="11">Board</button><button id="ack-all">Acknowledge all</button></div>
+    <div id="traffic"></div>
   </div>
   </aside>
 </main>
 <div id="console" hidden><pre id="con-out" role="log"></pre></div>
 <div id="timebar"><button id="play" aria-label="Pause">║</button><span id="speeds" role="group" aria-label="Playback speed"></span><input type="range" id="t-slider" aria-label="Simulation time"></div>
-<form id="cmdline"><label for="cmd-in">C:\NIGHT&gt;</label><input type="text" id="cmd-in" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60" placeholder="HELP" aria-label="Command line"><a href="viewer.html">AIRCRAFT.EXE</a></form>
-<nav id="fkeys" aria-label="Pages"><button data-page="1" aria-pressed="true" title="F1: Globe"><b>1</b><span>Globe</span></button><button data-page="2" aria-pressed="false" title="F2: Tonight"><b>2</b><span>Night</span></button><button data-page="3" aria-pressed="false" title="F3: Alert feed"><b>3</b><span>Feed</span></button><button data-page="4" aria-pressed="false" title="F4: Fleet"><b>4</b><span>Fleet</span></button><button data-page="5" aria-pressed="false" title="F5: Events and orders"><b>5</b><span>Events</span></button><button data-page="6" aria-pressed="false" title="F6: Logistics"><b>6</b><span>Logis</span></button><button data-page="7" aria-pressed="false" title="F7: Realism layers"><b>7</b><span>Realsm</span></button><button data-page="8" aria-pressed="false" title="F8: Santa tracker"><b>8</b><span>Track</span></button><button data-page="9" aria-pressed="false" title="F9: Checks"><b>9</b><span>Checks</span></button><button data-page="10" aria-pressed="false" title="F10: Setup"><b>10</b><span>Setup</span></button></nav>
+<form id="cmdline"><label for="cmd-in">COMMAND&gt;</label><input type="text" id="cmd-in" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60" placeholder="HELP" aria-label="Command line"><span class="cls">TOP SECRET</span></form>
+<nav id="fkeys" aria-label="Pages"><button data-page="1" aria-pressed="true" title="F1: Globe"><b>1</b><span>Globe</span></button><button data-page="2" aria-pressed="false" title="F2: Tonight"><b>2</b><span>Night</span></button><button data-page="3" aria-pressed="false" title="F3: Alert feed"><b>3</b><span>Feed</span></button><button data-page="4" aria-pressed="false" title="F4: Fleet"><b>4</b><span>Fleet</span></button><button data-page="5" aria-pressed="false" title="F5: Events and orders"><b>5</b><span>Event</span></button><button data-page="6" aria-pressed="false" title="F6: Logistics"><b>6</b><span>Logis</span></button><button data-page="7" aria-pressed="false" title="F7: Realism layers"><b>7</b><span>Layer</span></button><button data-page="8" aria-pressed="false" title="F8: Santa tracker"><b>8</b><span>Find</span></button><button data-page="9" aria-pressed="false" title="F9: Checks"><b>9</b><span>Check</span></button><button data-page="10" aria-pressed="false" title="F10: Setup"><b>10</b><span>Setup</span></button></nav>
 <div id="tooltip" role="tooltip" hidden></div>
 <script type="module" src="js/app.js"></script>
 </body>

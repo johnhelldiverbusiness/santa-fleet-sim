@@ -230,7 +230,7 @@ export function oneNight(M, seed, opts = {}) {
     if (r() >= 0.5) { naughtyGot++; continue; }
     if (si >= 0 && t < s.window_end - freeze) { mopAdds++; mopZones.add(s.group); } else nextYear++;
   }
-  if (nCh) log.push({ t: M.nightA, kind: 'list', text: `${nCh.toLocaleString('en-US')} naughty/nice changes: ${mopAdds} late-added nice children on ${mopZones.size} mop-up runs, ${nextYear} after the list closed, ${naughtyGot} naughty children already had a present` });
+  if (nCh) log.push({ t: M.nightA, kind: 'list', text: `${nCh.toLocaleString('en-US')} recipient list changes: ${mopAdds} late additions on ${mopZones.size} mop-up runs, ${nextYear} after the list closed, ${naughtyGot} removed after delivery` });
 
   log.sort((a, b) => a.t - b.t);
   return {

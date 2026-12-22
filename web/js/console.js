@@ -11,7 +11,7 @@ export function createConsole(api) {
   async function exec(line) {
     clearTimeout(timer);
     if (box.hidden) lines = []; // a closed window starts afresh
-    print(`C:\\NIGHT>${line.toUpperCase()}`);
+    print(`COMMAND>${line.toUpperCase()}`);
     let r; try { r = await run(line, { cls, ...api }); } catch (e) { r = [`Error: ${e.message}`]; }
     if (r === null) { close(); return; }
     if (/^\s*cls\s*$/i.test(line)) return;

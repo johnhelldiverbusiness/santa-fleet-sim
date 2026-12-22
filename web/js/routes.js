@@ -1,5 +1,6 @@
 // Route lines on the globe (Stage 3 tours), coloured by window state. Aircraft live in fleet.js.
 import * as THREE from 'three';
+import { COLOR } from './theme.js';
 import { latLonToXYZ, haversineM } from './geo.js';
 
 const R_ROUTE = 1.0025;
@@ -72,8 +73,8 @@ export function createRouteLayer(globe, routes) {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
   const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, alphaTest: 0.5 }));
   globe.scene.add(lines);
-  // EGA: routes still to fly are hidden, the ones being flown now light grey, finished ones dark grey
-  const DIM = [0, 0, 0, 0], OPEN = [0.667, 0.667, 0.667, 1], DONE = [0.333, 0.333, 0.333, 1];
+  // EGA: routes still to fly are hidden, the ones being flown now dark grey, finished ones hidden again
+  const DIM = [0, 0, 0, 0], OPEN = COLOR ? [0.667, 0.667, 0.667, 1] : [0.333, 0.333, 0.333, 1], DONE = COLOR ? [0.333, 0.333, 0.333, 1] : [0, 0, 0, 0];
   let last = null;
   return {
     update(t) {

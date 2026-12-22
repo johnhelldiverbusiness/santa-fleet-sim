@@ -8,7 +8,10 @@ import { validateScenario, upgradeScenario } from './scenario_io.js';
 import { createHud } from './hud.js';
 import { startBoot } from './boot.js';
 import { speaker, setSound } from './sound.js';
-import { initScreen, setMonitor, monitor, keepCP437, placeTip, pixelate, legend, cycler, CH } from './ui.js';
+import { BAR, initScreen, setMonitor, monitor, keepCP437, placeTip, pixelate, legend, cycler, CH } from './ui.js';
+import { COLOR, setStyle } from './theme.js';
+import { createBoard } from './board.js';
+import { buildTraffic, messageLines, checklist, authCodes, dtg } from './ops.js';
 import { createConsole } from './console.js';
 import { LAYERS as MAP_LAYERS } from './commands.js';
 import { findPlaces, trackPlace } from './tracker.js';
@@ -21,12 +24,12 @@ import { fmtBig } from './units.js';
 import { fmtOffset, hhmmToMin, localClock } from './timewindow.js';
 
 // Five steps, dark to light, for amounts on the map: flat palette colours, so no dithering is needed.
-const LEVELS = ['#0000aa', '#5555ff', '#00aaaa', '#55ffff', '#ffffff'];
+const LEVELS = COLOR ? ['#0000aa', '#5555ff', '#00aaaa', '#55ffff', '#ffffff'] : ['#555555', '#aaaaaa', '#ffffff'];
 const levelRGB = LEVELS.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
 const levelOf = (t) => Math.max(0, Math.min(LEVELS.length - 1, Math.floor(t * LEVELS.length)));
 
 const $ = (id) => document.getElementById(id);
-let supportLayer = null, booting = null, con = null, caption = null;
+let supportLayer = null, booting = null, con = null;
 let hud = null, sc, data, result, routes, routes3, routesLanes, routeLayer, fleetLayer, E = null, selected = null, breakdown = null, mc = null;
 // two workers: the long studies (Monte Carlo, layer breakdown) must not hold up a new night or a commander's order
 let nightWorker = null, studyWorker = null;
@@ -61,7 +64,7 @@ async function main() {
   await step('map', initGlobe());
   hud = createHud({
     globe, sc, data,
-    fleet: () => fleetLayer, support: () => supportLayer, caption: (x) => { caption = x; }, routes: () => routes, E: () => E,
+    fleet: () => fleetLayer, support: () => supportLayer, routes: () => routes, E: () => E,
     select: (s) => { selected = s; lastPick = null; showSelected(); }, selected: () => selected,
     simMin: () => simMin(), setSimMin: (m) => { simMs = Math.min(t1, Math.max(t0, Date.parse(data.meta.time_base_utc) + m * 60e3)); tick(); },
     playing: () => playing,
@@ -73,6 +76,7 @@ async function main() {
   recompute();
   tick();
   $('loading').remove();
+  if (booting.full) { setPlaying(false); const run = new URLSearchParams(location.search).get('play') !== '0'; booting.finished.then(() => authorize(run)); }
   document.querySelectorAll('select').forEach(cycler);
   $('s-mult').addEventListener('input', () => {
     sc.households.santa_visit_share_global_multiplier.value = Number($('s-mult').value);
@@ -147,6 +151,7 @@ async function initGlobe() {
     const on = new Set(q.get('layers').split(','));
     document.querySelectorAll('#layers input').forEach((cb) => { cb.checked = on.has(cb.name); });
   }
+  if (COLOR && !q.get('layers')) for (const n of ['lights', 'routes', 'rq24']) layerBox(n).checked = true;
   document.querySelectorAll('#layers input').forEach((cb) => {
     applyLayer(cb);
     cb.addEventListener('change', () => applyLayer(cb));
@@ -176,7 +181,7 @@ async function initGlobe() {
     const hit = fleetLayer.pick(p.clientX, p.clientY, simMin()) || supportLayer?.pick(p.clientX, p.clientY);
     if (hit) { selected = hit; lastPick = null; showSelected(); } else { selected = null; showCell({ ...p }); }
   });
-  setPlaying(q.get('play') !== '0');
+  setPlaying(q.get('play') !== '0' && !booting.full); // the clock waits for the launch authorization
   if (q.get('lat')) globe.flyTo(Number(q.get('lat')), Number(q.get('lon') || 0), Number(q.get('dist') || 3.2));
 }
 
@@ -195,7 +200,6 @@ function tick() {
   // panel numbers at most 10x a second
   const tMin = simMin();
   hud?.clockOnly(tMin);
-  if ($('caption').textContent !== (caption || '')) { $('caption').textContent = caption || ''; $('caption').hidden = !caption; }
   if (!routeLayer || !fleetLayer || !result) return; // engine still running its first night
   hud?.update(tMin);
   routeLayer.update(tMin);
@@ -204,7 +208,8 @@ function tick() {
   const now = performance.now();
   if (now - lastPanel < 100) return;
   lastPanel = now;
-  renderEventsNow(tMin); renderTrackNow(tMin);
+  board?.tick(); renderTraffic();
+  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin);
   renderRoutesNow(tMin, rs);
   renderDashboardNow(tMin);
   if (ss && $('d-support')) { $('d-support').textContent = ss.e25 + ss.rq24; $('d-support-sub').textContent = `${ss.e25} E-25, ${ss.rq24} RQ-24`; }
@@ -308,7 +313,7 @@ function showCell(pick) {
 
 function utcLabel(min) {
   const d = new Date(Date.parse(data.meta.time_base_utc) + min * 60000);
-  return `${d.getUTCDate()} Dec ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`;
+  return `${d.getUTCDate()} DEC ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`;
 }
 
 // ---------------- panel
@@ -359,7 +364,7 @@ function renderOffsetChart() {
   svg += '</g>';
   rows.forEach((r, i) => {
     const x = padL + i * bw + 1, w = Math.max(1, bw - 2), top = y(r.homes), h = y(0) - top;
-    svg += `<rect class="bar" x="${x}" y="${top}" width="${w}" height="${h}" fill="${CH.a.color}"/>`;
+    svg += `<rect class="bar" x="${x}" y="${top}" width="${w}" height="${h}" fill="${BAR}"/>`;
     svg += `<rect data-i="${i}" x="${padL + i * bw}" y="${padT}" width="${bw}" height="${H - padT - padB}" fill="transparent"/>`;
   });
   svg += '</svg>';
@@ -618,6 +623,7 @@ function applyLayer(cb) {
 function applyResult(res) {
   E = res;
   routes = E.route_variant === 'lanes' ? routesLanes : routes3;
+  traffic = null;
   routeLayer?.dispose();
   fleetLayer?.dispose();
   supportLayer?.dispose();
@@ -625,7 +631,7 @@ function applyResult(res) {
   fleetLayer = createFleetLayer(globe, routes, E, sc);
   supportLayer = createSupportLayer(globe, E);
   document.querySelectorAll('#layers input').forEach(applyLayer);
-  selected = null;
+  selected = null; closedKey = null;
   if (result) { fleetLayer.setHomes(result.homes); renderFleet(); renderRealism(); renderSupport(); renderLogisticsPanel(); renderMission(); renderHandChecks(); renderChecks(); hud?.setNight(E, fleetLayer); renderEvents(); renderTrack(); lastPanel = 0; tick(); }
 }
 
@@ -653,7 +659,7 @@ function buildRealismControls() {
   const el = $('realism-controls');
   el.innerHTML = sc.layers.order.value.map((L, i) => `<label class="layer-toggle"><input type="checkbox" name="${L}" ${sc.layers[L].enabled.value ? 'checked' : ''}>
     <span><b>${i + 2}. ${LAYER_NAMES[L]}</b><br><span class="muted">${LAYER_HELP[L]}</span></span></label>`).join('')
-    + `<label class="boom-mode">Sonic boom option <select id="boom-mode"><option value="slow">(b) slow down over populated areas</option><option value="magic">(a) magic boom suppression</option></select></label>`;
+    + `<label class="boom-mode">Sonic boom option <select id="boom-mode"><option value="slow">(b) slow down over populated areas</option><option value="magic">(a) boom suppressed</option></select></label>`;
   $('boom-mode').value = sc.layers.sonic_boom.mode.value;
   let timer = null;
   const rerun = (alsoBreakdown) => {
@@ -682,7 +688,7 @@ function renderBreakdown() {
   if (!breakdown) return;
   const rows = breakdown.rows;
   const W = 360, rowH = 30, padL = 2, padR = 40, H = rows.length * rowH + 4;
-  const BD = [{ name: 'SR-72S', color: 'var(--lcyan)' }, { name: 'SR-72S spares', color: 'var(--cyan)' }, { name: 'KC-25', color: 'var(--lgreen)' }];
+  const BD = [{ name: 'SR-72S', color: COLOR ? 'var(--lcyan)' : 'var(--white)' }, { name: 'SR-72S spares', color: COLOR ? 'var(--cyan)' : 'var(--dgrey)' }, { name: 'KC-25', color: COLOR ? 'var(--lgreen)' : 'var(--lgrey)' }];
   legend('bd-chart', BD, { swatch: true });
   const max = niceMax(Math.max(...rows.map((r) => r.jets_total + r.tankers_total)));
   const x = (v) => padL + (v / max) * (W - padL - padR);
@@ -721,7 +727,7 @@ function renderBreakdown() {
   const sgn = (v) => (v > 0 ? `+${v}` : v === 0 ? '0' : String(v));
   $('bd-table').innerHTML = `<table><thead><tr><th>Layer added</th><th>SR-72S</th><th>Spares</th><th>KC-25</th><th>Change</th><th>Elves</th></tr></thead><tbody>${rows
     .map((r, i) => `<tr><td>${i ? r.name : 'No layers (route and bases, unlimited fuel)'}</td><td>${r.jets}</td><td>${r.jet_spares}</td><td>${r.tankers_total}</td><td>${i ? sgn(r.jets_total + r.tankers_total - rows[i - 1].jets_total - rows[i - 1].tankers_total) : ''}</td><td>${fmtBig(r.flight_elves)}</td></tr>`).join('')}
-    <tr class="current"><td>All layers, sonic boom option ${alt.mode === 'magic' ? '(a) magic suppression' : '(b) slow down'} instead</td><td>${alt.jets}</td><td>${alt.jet_spares}</td><td>${alt.tankers_total}</td><td></td><td>${fmtBig(alt.flight_elves)}</td></tr>
+    <tr class="current"><td>All layers, sonic boom option ${alt.mode === 'magic' ? '(a) suppressed' : '(b) slow down'} instead</td><td>${alt.jets}</td><td>${alt.jet_spares}</td><td>${alt.tankers_total}</td><td></td><td>${fmtBig(alt.flight_elves)}</td></tr>
   </tbody></table>`;
   const last = rows.at(-1);
   $('bd-boom').innerHTML = `Sonic boom options with every other layer on: <b>(b) slow down</b> needs ${alt.mode === 'magic' ? last.jets_total : alt.jets_total} SR-72S and ${alt.mode === 'magic' ? last.tankers_total : alt.tankers_total} KC-25; <b>(a) magic suppression</b> needs ${alt.mode === 'magic' ? alt.jets_total : last.jets_total} SR-72S and ${alt.mode === 'magic' ? alt.tankers_total : last.tankers_total} KC-25 (spares included).`;
@@ -740,12 +746,12 @@ function renderRealism() {
          ${fmtBig(gl.hypersonic_km)} km hypersonic (L/D ${val(sc, 'layers.present_release.hypersonic_lift_to_drag')}) in ${gl.hypersonic_min.toFixed(1)} min, then ${fmtBig(gl.subsonic_km)} km subsonic in ${gl.subsonic_min.toFixed(1)} min.
          Cross-range ${fmtBig(gl.crossrange_km)} km, so jets fly ${val(sc, 'layers.present_release.lane_cluster_deg')}° release lanes (${routesLanes.info.clusters.toLocaleString('en-US')} lane clusters, ${(routesLanes.info.route_km / 1e6).toFixed(2)} M km before turns).
          Presents land ${gl.flight_min.toFixed(0)} min after release, so jets release early. Doors fire at most ${fmtBig(val(sc, 'layers.present_release.release_rate_max_per_s'))} presents/s: jets linger ${fmtBig(T.release_dwell_min)} min in total over dense clusters. Wider turns add ${fmtBig(T.turn_extra_km)} km; ${E.checks.glide_outside_reach_nodes} clusters need a sidestep (${fmtBig(T.sidestep_km)} km).`
-      : 'Off: one release point per 0.5° cluster; presents cover the cluster by magic (M2).'),
+      : 'Off: one release point per 0.5° cluster; full cluster coverage assumed (M2).'),
     row('sonic_boom', '3. Sonic booms', `Carlson's simplified method (NASA TP-1122), shape factor ${b.ks.toFixed(3)} calibrated so the SR-71 at Mach 3 and 80,000 ft gives its measured 0.9 psf.
       SR-72S at Mach 6 and 24 km: <b>${b.fast_pa.toFixed(0)} Pa (${b.fast_psf.toFixed(2)} psf)</b> on the ground, limit ${b.limit_pa} Pa (${(b.limit_pa / PSF).toFixed(2)} psf).
       ${on.sonic_boom ? (sc.layers.sonic_boom.mode.value === 'slow'
         ? `Option (b): over clusters with ≥ ${val(sc, 'layers.sonic_boom.populated_density_per_km2')} people/km², jets slow to Mach ${b.quiet_mach} at ${b.quiet_alt_m / 1000} km, below the Mach cutoff (${b.cutoff_mach.toFixed(2)}), so no boom reaches the ground. ${fmtBig(T.quiet_km)} km of route (${(100 * T.quiet_km / Math.max(1, T.route_km)).toFixed(0)}%) is flown boom-free.`
-        : 'Option (a): magic boom suppression (no cost).') : 'Off: booms ignored.'}`),
+        : 'Option (a): boom suppressed, no cost.') : 'Off: booms ignored.'}`),
     row('heat', '4. Heat', `Stagnation ${k(h.stagnation_k)}, recovery ${k(h.recovery_k)} at the nose and leading edges. Acreage skin in radiative equilibrium: <b>${k(h.skin_equilibrium_k)}</b> (flat-plate heating ${h.h_w_m2k.toFixed(0)} W/m²K).
       Inner structure soaks to ${k(h.soak_k)}, cools to ${k(h.at_landing_k)} in the landing glide, then needs <b>${h.cooldown_min.toFixed(0)} min</b> on the ground to reach ${k(h.safe_k)}. Turnaround ${T.jet_turnaround_min.toFixed(0)} min.`),
     row('crew', '5. Crew limits', `${c.limited ? `Duty ≤ ${val(sc, 'layers.crew.duty_limit_h')} h including ${val(sc, 'layers.crew.preflight_min')} min preflight and ${val(sc, 'layers.crew.postflight_min')} min debrief; crews swap at bases.` : 'Off: no duty limit (crews counted anyway).'}
@@ -878,7 +884,7 @@ function fleetChecks() {
     c.tracks_near_corridor === 0 ? `Every tanker track is at least ${val(sc, 'layers.airspace.corridor_half_width_km')} km clear of the airline corridors`
       : `${c.tracks_near_corridor} of ${E.tracks.length} tanker tracks could not move fully clear of an airline corridor without leaving a jet's glide (they fly at 7.6 km, below the airline levels of 9-12 km)`]);
   if (E.layers.weather) items.push([(c.tracks_in_storm + c.tracks_in_turbulence) === 0 ? true : 'warn',
-    `${c.tracks_in_storm} tanker tracks in storms and ${c.tracks_in_turbulence} in likely turbulence (brown on the globe, yellow when in use)`]);
+    `${c.tracks_in_storm} tanker tracks in storms and ${c.tracks_in_turbulence} in likely turbulence (shown in yellow when in use)`]);
   if (E.layers.spares) items.push([T.spares_used <= T.jet_spares, `Spares suffice in number: ${T.spares_used} used of ${T.jet_spares} held`]);
   return items;
 }
@@ -889,7 +895,7 @@ function showSpare(obj, t, close) {
 }
 
 // ---------------- Stage 6: support fleet
-const hm = (m) => { const d = new Date(Date.parse(E.time_base_utc) + m * 60000); return `${d.getUTCDate()} Dec ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`; };
+const hm = (m) => { const d = new Date(Date.parse(E.time_base_utc) + m * 60000); return `${d.getUTCDate()} DEC ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`; };
 function showSupport(kind, obj, t, close) {
   const S = E.support, B = E.bases;
   if (kind === 'e25') {
@@ -938,7 +944,7 @@ function renderSupport() {
       `${n(S.c27.flight_hours)} h`, `${n(S.c27.elves)}`],
   ];
   $('s-table').innerHTML = `<table class="support"><thead><tr><th>Aircraft</th><th>Fleet + spares</th><th>Flying</th><th>Crew</th></tr></thead><tbody>${rows
-    .map((r, i) => `<tr><td><span class="swatch" style="background:${['var(--lblue)', 'var(--cyan)', 'var(--lgrey)', 'var(--dgrey)', 'var(--lred)', 'var(--dgrey)'][i]}"></span><b>${r[0]}</b><br><span class="muted">${r[1]}</span></td><td>${r[2]}</td><td>${r[4]}</td><td>${r[5]}</td></tr>
+    .map((r, i) => `<tr><td><b>${r[0]}</b><br><span class="muted">${r[1]}</span></td><td>${r[2]}</td><td>${r[4]}</td><td>${r[5]}</td></tr>
       <tr class="why"><td colspan="4">${r[3]}</td></tr>`).join('')}</tbody></table>
     <p class="hint">KC-25 contacts for support aircraft: ${S.totals.kc25_contacts} (E-25 sorties over ${val(sc, 'support.e25.unrefuelled_h')} h, far HH-28 orbits). Jet fuel: E-25 ${t_(S.e25.jet_fuel_kg)}, C-26 pre-season ${t_(S.c26.jet_fuel_kg)}.</p>`;
 }
@@ -1051,8 +1057,7 @@ function missionTiles() {
     ['Support aircraft', fmtBig(supportAircraft()), S ? 'six types, see F4' : 'support layer off'],
     ['Elves', L ? fmtBig(L.people.total) : '—', L ? `${fmtBig(L.people.flight_total)} flying` : ''],
     ['Fuel', L ? `${fmtBig(L.supply.fuel_special_t + L.supply.fuel_jet_t)} t` : '—', L ? `${L.supply.ships} ships, ${L.supply.c26_total} C-26s` : ''],
-    ['Perfect night', mc ? `${(100 * mc.p_perfect).toFixed(1)}%` : '...', mc ? `${mc.runs} simulated nights` : 'simulating nights'],
-    ['Cost', L ? fmtBig(L.cost.cookies) : '—', 'in cookies'],
+    ['Mission success', mc ? `${(100 * mc.p_perfect).toFixed(1)}%` : '...', mc ? `chance, ${mc.runs} nights simulated` : 'simulating nights'],
   ];
 }
 function renderMission() {
@@ -1110,11 +1115,28 @@ async function exportSummary() {
 let page = 1;
 function setPage(n) {
   page = n;
-  $('app').dataset.page = n; $('panel').hidden = n === 1;
+  $('app').dataset.page = n; $('panel').hidden = n === 1 || n === 11; $('board').hidden = n !== 11;
   document.querySelectorAll('.page').forEach((p) => { p.hidden = Number(p.dataset.page) !== n; });
   document.querySelectorAll('#fkeys button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.page) === n)));
   if (n === 3) $('feed-page').append($('feed')); else $('radar-wrap').before($('feed'));
   $('feed-list').scrollTop = $('feed-list').scrollHeight; $('panel').scrollTop = 0;
+  $('b-screen').textContent = `SCREEN ${pad2(n)}`; headline();
+  if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true);
+}
+// each screen's title line: when its figures are for, and which part of it is showing
+function headline() {
+  const h = document.querySelector(`.page[data-page="${page}"] h1`), p = $('panel'); if (!h || !E) return;
+  if (!h.dataset.t) { h.dataset.t = h.textContent; h.innerHTML = `<span>${h.textContent}</span><span></span>`; }
+  const view = Math.max(1, p.clientHeight), m = Math.max(1, Math.ceil((p.scrollHeight - 14) / view)), k = p.scrollTop + view >= p.scrollHeight - 2 ? m : Math.min(m, Math.floor(p.scrollTop / view) + 1);
+  const s = `AS OF ${zulu(E.time_base_utc, simMin())}  PAGE ${k} OF ${m}`;
+  if (h.lastChild.textContent !== s) h.lastChild.textContent = s;
+}
+// a closed base is red on the map
+let closedKey = null;
+function markClosed(t) {
+  if (baseFuelOn) { closedKey = '-'; return; }
+  const shut = new Set((E.closures || []).filter((c) => t >= c.t0 && t < c.t1).map((c) => c.base)), key = [...shut].join();
+  if (key !== closedKey) { closedKey = key; fleetLayer.setBaseColors(E.bases.map((b, i) => (shut.has(i) ? [1, 1 / 3, 1 / 3] : null))); }
 }
 function pickMonitor(m) {
   setMonitor(m); localStorage.setItem('osn.monitor', monitor);
@@ -1127,8 +1149,15 @@ function buildPages() {
   addEventListener('click', (e) => { if (e.detail > 0) e.target.closest?.('button')?.blur(); });
   $('monitors').addEventListener('click', (e) => { if (e.target.dataset.monitor) pickMonitor(e.target.dataset.monitor); });
   pickMonitor(monitor);
+  $('panel').addEventListener('scroll', headline);
+  document.querySelectorAll('#styles button').forEach((b) => { b.setAttribute('aria-pressed', String((b.dataset.style === 'color') === COLOR)); b.addEventListener('click', () => { if (b.getAttribute('aria-pressed') !== 'true') setStyle(b.dataset.style); }); });
   $('b-reboot').addEventListener('click', () => { startBoot({ replay: true }); });
   con = createConsole(cmdApi);
+  board = createBoard({ E: () => E, fleet: () => fleetLayer, simMin: () => simMin(), delivered: (t) => hud?.ledger()?.deliveredBy(t) || 0, waiting, ack });
+  addEventListener('click', (e) => { const b = e.target.closest?.('[data-goto]'); if (b) setPage(Number(b.dataset.goto)); });
+  addEventListener('keydown', (e) => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.metaKey || e.ctrlKey || e.altKey || !$('auth').hidden) return; if (e.code === 'KeyB') setPage(page === 11 ? 1 : 11); if (e.code === 'KeyM') setPage(page === 12 ? 1 : 12); });
+  $('traffic').addEventListener('click', (e) => { if (e.target.dataset.ack) ack(e.target.dataset.ack); });
+  $('ack-all').addEventListener('click', () => { for (const m of waiting(simMin())) acked.add(m.key); renderTraffic(true); });
   const order = (type) => giveOrder({ type, base: $('cmd-base').value, hours: Number($('cmd-hours').value) });
   $('cmd-close').addEventListener('click', () => order('close'));
   $('cmd-storm').addEventListener('click', () => order('storm'));
@@ -1138,7 +1167,7 @@ function buildPages() {
   $('tr-form').addEventListener('submit', (e) => { e.preventDefault(); searchTown($('tr-in').value); });
   $('tr-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) track(found[Number(li.dataset.k)]); });
   $('tr-card').addEventListener('click', (e) => { const w = e.target.dataset.go; if (w) goTracked(w); });
-  const q = Number(new URLSearchParams(location.search).get('page')); setPage(q >= 1 && q <= 10 ? q : 1);
+  const q = Number(new URLSearchParams(location.search).get('page')); setPage(q >= 1 && q <= 12 ? q : 1);
 }
 
 // ---------------- F5: tonight's events and the commander's orders
@@ -1148,9 +1177,9 @@ function renderEvents() {
   if (!hud) return;
   const T = E.totals;
   evs = hud.feed().filter((e) => EVENT_KINDS.has(e.kind));
-  $('ev-tiles').innerHTML = [['Bases closed', T.closures, `${T.diversions} aircraft diverted`], ['Jets lost', T.failures, `${T.ejections} crew ejected`], ['Jets held on the ground', T.grounded, 'at closed bases'], ['Spare flights', T.spare_flights, `${T.spares_used} of ${T.jet_spares} spares used`]]
+  $('ev-tiles').innerHTML = [['Bases closed', T.closures, `${T.diversions} aircraft diverted`], ['Jets lost', T.failures, `${T.ejections} crew ejected`], ['Jets held', T.grounded, 'at closed bases'], ['Spare flights', T.spare_flights, `${T.spares_used} of ${T.jet_spares} spares used`]]
     .map(([l, v, x]) => `<div class="tile"><div class="tile-label">${l}</div><div class="tile-value">${v}</div><div class="tile-sub">${x}</div></div>`).join('');
-  $('ev-list').innerHTML = evs.map((e, k) => `<li data-k="${k}" tabindex="0" class="lvl-${e.level}">${zulu(E.time_base_utc, e.t)} ${e.text}</li>`).join('') || '<li>Nothing goes wrong tonight.</li>';
+  $('ev-list').innerHTML = evs.map((e, k) => `<li data-k="${k}" tabindex="0" class="lvl-${e.level}"><span>${zulu(E.time_base_utc, e.t)}</span><span class="ic">${{ caution: 'CTN', warning: 'WRN' }[e.level] || ''}</span><span>${e.text}</span></li>`).join('') || '<li>NO EVENTS TONIGHT.</li>';
   const sel = $('cmd-base');
   if (sel.options.length !== E.bases.length) { sel.innerHTML = E.bases.map((b) => `<option>${b.code}</option>`).join(''); sel.dispatchEvent(new Event('refresh')); }
   const L = sc.orders?.value || [];
@@ -1173,6 +1202,7 @@ async function replan(msg) {
     const T = E.totals, d = (a, b, w) => (a === b ? null : `${a > b ? '+' : ''}${fmtBig(a - b)} ${w}`);
     const diff = [d(T.grounded, before.grounded, 'jets held'), d(T.diversions, before.diversions, 'diversions'), d(T.spare_flights, before.spare_flights, 'spare flights'), d(T.missed_homes, before.missed_homes, 'homes missed')].filter(Boolean).join(', ');
     const out = `${msg} ${diff || 'No flight had to change'}.`;
+    const given = sc.orders?.value.at(-1); if (given && msg === 'Order given.') { orderResults.set(given, `${(diff || 'NO FLIGHT HAD TO CHANGE').toUpperCase()}.`); traffic = null; renderTraffic(true); }
     $('cmd-status').textContent = out; return out;
   } finally { replanning = false; }
 }
@@ -1193,6 +1223,40 @@ function recall(jet) {
   return giveOrder({ type: 'recall', sector: it.s.id });
 }
 
+// ---------------- message traffic, acknowledgements and launch authorization (ops.js)
+let board = null, traffic = null, trafficKey = '', authorizedAt = null;
+const acked = new Set(), orderResults = new Map();
+const messages = () => (traffic ??= E ? buildTraffic(E, { orders: sc.orders?.value || [], results: orderResults, authorized: authorizedAt }) : []);
+const waiting = (t) => messages().filter((m) => m.ack && m.t <= t && !acked.has(m.key));
+function ack(key) { acked.add(key); renderTraffic(true); board.draw(true); }
+function renderTraffic(force = false) {
+  if (page !== 12 || !E) return;
+  const M = messages().filter((m) => m.t <= simMin()), key = `${M.length}|${acked.size}|${traffic.length}`;
+  if (!force && key === trafficKey) return; trafficKey = key;
+  $('traffic').innerHTML = M.slice(-40).reverse().map((m) => `<div class="msg ${m.prec}"><pre>${messageLines(m, E.time_base_utc).join('\n')}</pre>${!m.ack ? '' : acked.has(m.key) ? '<div>ACKNOWLEDGED</div>' : `<div class="wait">AWAITING ACKNOWLEDGEMENT <button data-ack="${m.key}">Acknowledge</button></div>`}</div>`).join('') || '<p>NO MESSAGES YET.</p>';
+}
+// two codes from tonight's card, one for each officer; the clock is held until both are right (Esc: look around, still held)
+function authorize(start = true) {
+  const el = $('auth'), a = $('auth-a'), b = $('auth-b'), msg = $('auth-msg'), codes = authCodes(E), rows = checklist(E);
+  setPlaying(false); el.hidden = false; a.value = b.value = ''; a.disabled = false; b.disabled = true;
+  $('auth-text').innerHTML = `<b>TOP SECRET</b>\n\n<b>LAUNCH AUTHORIZATION</b>\n\nTIME ............... ${dtg(E.time_base_utc, simMin())}\n${rows.map((r) => (r.ok ? r.text : `<span class="warn">${r.text}</span>`)).join('\n')}\n\nTWO PERSONS REQUIRED. ENTER THE CODES FROM THE AUTHENTICATION CARD.\n\nCARD   A <b>${codes[0]}</b>   B <b>${codes[1]}</b>\n\n`;
+  msg.textContent = '\n'; a.focus();
+  const close = () => { el.hidden = true; el.onsubmit = el.onkeydown = null; document.activeElement?.blur(); };
+  const check = () => {
+    const box = a.disabled ? b : a, want = codes[a.disabled ? 1 : 0];
+    if (box.disabled) return;
+    if (box.value.trim().toUpperCase() !== want) { msg.textContent = '\nCODE NOT VALID. ENTER IT AGAIN.'; box.select(); return; }
+    box.disabled = true;
+    if (box === a) { msg.textContent = '\nCODE A VALID.'; b.disabled = false; b.focus(); return; }
+    authorizedAt = simMin(); traffic = null;
+    msg.textContent = `\nCODE B VALID. LAUNCH AUTHORIZED ${dtg(E.time_base_utc, authorizedAt)}.`;
+    setTimeout(() => { close(); if (start) setPlaying(true); }, 1200);
+  };
+  el.onsubmit = (e) => { e.preventDefault(); check(); };
+  el.onkeydown = (e) => { e.stopPropagation(); if (/^F\d+$/.test(e.key)) e.preventDefault(); if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  $('auth-hold').onclick = close;
+}
+
 // ---------------- F8: the Santa tracker
 let places = null, found = [], tracked = null;
 async function searchTown(text) {
@@ -1211,16 +1275,16 @@ function renderTrack() {
   if (!tracked || !result) return;
   const r = tracked.r = trackPlace(tracked.p, { data, homes: result.homes, routes, E });
   if (!r) { $('tr-card').textContent = `No homes to visit near ${placeName(tracked.p)}.`; return; }
-  $('tr-card').innerHTML = `<b>${placeName(r.place)}</b><br><span class="big">${r.t == null ? 'MISSED' : localAt(r.t, r.off).slice(0, 5)}</span> ${r.t == null ? 'no aircraft reaches it in time tonight' : `local time, ${localAt(r.t, r.off).slice(9)}`}<br>
-    <span id="tr-now"></span><br>${r.t == null ? '' : `${utcLabel(r.t)}, sector ${r.sector + 1}<br>`}${r.who ? `Your presents: <b>${r.who}</b>${r.spare != null ? ' (a spare: the first jet dropped out)' : ''}<br>` : ''}
-    <span class="muted">Window ${localAt(r.open, r.off).slice(0, 5)} to ${localAt(r.close, r.off).slice(0, 5)}, ${fmtOffset(r.off)}. ${r.exact ? `${fmtBig(r.homes_cell)} homes in your map square.` : 'No homes in this exact map square, so this is the nearest one.'} Released ${fmtBig(r.from_km)} km from the town center.</span><br>
+  $('tr-card').innerHTML = `<b>${placeName(r.place)}</b><br><span class="big">${r.t == null ? 'MISSED' : zulu(E.time_base_utc, r.t)}</span> ${r.t == null ? 'no aircraft reaches it in time tonight' : `(${localAt(r.t, r.off)} local)`}<br>
+    <span id="tr-now"></span><br>${r.t == null ? '' : `Sector ${r.sector + 1}<br>`}${r.who ? `Aircraft: <b>${r.who}</b>${r.spare != null ? ' (spare: first jet out of action)' : ''}<br>` : ''}
+    <span class="muted">Window ${zulu(E.time_base_utc, r.open)} to ${zulu(E.time_base_utc, r.close)} (${fmtOffset(r.off)}). ${r.exact ? `${fmtBig(r.homes_cell)} homes in your map square.` : 'No homes in this exact map square, so this is the nearest one.'} Released ${fmtBig(r.from_km)} km from the town center.</span><br>
     <button data-go="now">Show the aircraft</button> <button data-go="then">Go to that moment</button>`;
   renderTrackNow(simMin());
 }
 function renderTrackNow(t) {
   const el = $('tr-now'), r = tracked?.r; if (!el || !r || r.t == null) return;
   const d = r.t - t, s = Math.max(0, Math.floor(Math.abs(d) * 60)), hms = `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor(s / 60) % 60)}:${pad2(s % 60)}`;
-  el.textContent = d > 0 ? `Santa arrives in ${hms}` : `Delivered ${hms} ago`;
+  el.textContent = d > 0 ? `Arrives in ${hms}` : `Delivered ${hms} ago`;
 }
 function goTracked(when) {
   const r = tracked?.r; if (!r) return;
@@ -1261,16 +1325,19 @@ const cmdApi = {
   },
   play() { setPlaying(true); return 'Running'; }, pause() { setPlaying(false); return 'Stopped'; }, speed({ n }) { setSpeed(n); return `Speed ${n}x`; },
   cam({ mode }) { setPage(1); hud.setCam(mode); return `Camera ${mode}`; },
-  async track({ town }) { const r = await searchTown(town); if (!r) return `${town}: not on the town list`; setPage(8); return r.t == null ? `${placeName(r.place)}: missed tonight` : `${placeName(r.place)}: ${localAt(r.t, r.off)} local, ${r.who}`; },
+  async track({ town }) { const r = await searchTown(town); if (!r) return `${town}: not on the town list`; setPage(8); return r.t == null ? `${placeName(r.place)}: missed tonight` : `${placeName(r.place)}: ${zulu(E.time_base_utc, r.t)}, ${r.who}`; },
   layer({ name, on }) { const cb = layerBox(name); cb.checked = on; applyLayer(cb); return `${Object.keys(MAP_LAYERS).find((k) => MAP_LAYERS[k] === name)} ${on ? 'on' : 'off'}`; },
   order({ type, base, hours }) { return E.bases.some((b) => b.code === base) ? giveOrder({ type, base, hours }) : [`No base ${base}. Bases:`, E.bases.map((b) => b.code).join(' ')]; },
   recall({ n }) { const o = resolve({ kind: 'jet', n }); return o?.kind === 'jet' ? recall(o.obj) : `No jet SLEIGH ${n} to recall`; },
   orders() { const L = sc.orders?.value || []; return L.length ? L.map(orderText) : 'No orders given'; }, cancel: () => cancelOrder(),
+  board() { setPage(11); return null; }, traffic() { setPage(12); return null; }, authorize() { con.close(); authorize(); return null; },
+  ack() { const m = waiting(simMin()).at(-1); if (!m) return 'NOTHING TO ACKNOWLEDGE'; ack(m.key); return `ACKNOWLEDGED NR ${String(m.nr).padStart(4, '0')} ${m.subj}`; },
   storms() { return E.closures.length ? E.closures.map((c) => `${E.bases[c.base].code.padEnd(11)}${zulu(E.time_base_utc, c.t0)} to ${zulu(E.time_base_utc, c.t1)} ${c.cause === 'storm' ? 'STORM' : 'ORDER'}`) : 'No bases closed tonight'; },
-  monitor({ name }) { pickMonitor(name); return `Monitor: ${monitor.toUpperCase()}`; }, page({ n }) { setPage(n); }, sound() { setSound(!speaker.on); return `Speaker ${speaker.on ? 'on' : 'off'}`; },
+  style({ name }) { setTimeout(() => setStyle(name), 300); return `STYLE ${name.toUpperCase()}. RELOADING.`; },
+  monitor({ name }) { pickMonitor(name); return `Monitor: ${monitor === 'ega' ? 'GREY' : monitor.toUpperCase()}`; }, page({ n }) { setPage(n); }, sound() { setSound(!speaker.on); return `Speaker ${speaker.on ? 'on' : 'off'}`; },
   async export() { await exportSummary(); return 'Printed to silent-night-mission-summary.png'; }, reboot() { con.close(); startBoot({ replay: true }); },
-  dir() { return ['GLOBE    F1    TONIGHT  F2    FEED     F3', 'FLEET    F4    EVENTS   F5    LOGISTIC F6', 'REALISM  F7    TRACKER  F8    CHECKS   F9', 'SETUP    F10   AIRCRAFT EXE']; },
-  ver: () => 'NP-DOS Version 3.20', date: () => `Simulated date is ${zulu(E.time_base_utc, simMin()).slice(0, 6)}`,
+  dir() { return ['1 GLOBE     2 TONIGHT   3 FEED      4 FLEET     5 EVENTS    6 LOGISTICS', '7 REALISM   8 LOOKUP    9 CHECKS   10 SETUP    11 BOARD    12 MESSAGES']; },
+  ver: () => 'MISSION CONTROL SYSTEM  RELEASE 4.2', date: () => `Simulated date is ${zulu(E.time_base_utc, simMin()).slice(0, 6)}`,
 };
 const latLonDir = (p) => latLonToXYZ(p.lat, p.lon, 1);
 

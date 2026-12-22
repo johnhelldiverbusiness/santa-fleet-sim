@@ -1,7 +1,8 @@
 // The night on the globe, drawn from an engine result (web/js/sim/engine.js): SR-72S jets flying their timelines,
 // spares, KC-25 tankers on racetracks, bases, and the ceremonial sleigh.
 import * as THREE from 'three';
-import { latLonToXYZ } from './geo.js';
+import { latLonToXYZ, inFront } from './geo.js';
+import { COLOR } from './theme.js';
 import { slerpXYZ, pathPoint } from './routes.js';
 
 const R_JET = 1.004, R_TANKER = 1.0018, R_BASE = 1.0012;
@@ -14,6 +15,7 @@ function sprite(shape) {
   x.fillStyle = '#fff';
   x.beginPath();
   if (shape === 'square') x.rect(6, 6, 20, 20);
+  else if (shape === 'box') { x.rect(2, 2, 28, 28); x.rect(7, 7, 18, 18); x.fill('evenodd'); const b = new THREE.CanvasTexture(c); b.magFilter = b.minFilter = THREE.NearestFilter; b.generateMipmaps = false; return b; }
   else if (shape === 'hex' || shape === 'hexring') {
     for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3; x[k ? 'lineTo' : 'moveTo'](16 + 13 * Math.cos(a), 16 + 13 * Math.sin(a)); }
     x.closePath();
@@ -37,18 +39,21 @@ function pointsLayer(n, shape, size) {
   const pos = new Float32Array(Math.max(1, n) * 3), col = new Float32Array(Math.max(1, n) * 3);
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+  const pts = new THREE.Points(geo, inFront(new THREE.PointsMaterial({
     size, sizeAttenuation: false, map: sprite(shape), transparent: true, alphaTest: 0.3, vertexColors: true,
-  }));
+  })));
   return { geo, pos, col, pts };
 }
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-// EGA palette entries only (see crt.js); red is kept for warnings and yellow for cautions in the feed
-export const COLORS = {
+// Grey by default. Color is a status: yellow = caution, red = out of action.
+export const COLORS = COLOR ? {
   deliver: hex('#ffffff'), quiet: hex('#aaaaaa'), refuel: hex('#55ffff'), transit: hex('#5555ff'), spare: hex('#ff55ff'),
   tanker: hex('#55ff55'), base: hex('#ffffff'), hq: hex('#ffff55'), track: hex('#00aa00'), trackOn: hex('#55ff55'),
-  trackBad: hex('#aa5500'), trackCare: hex('#ffff55'), reindeer: hex('#ffff55'),
+  trackBad: hex('#aa5500'), trackCare: hex('#ffff55'), reindeer: hex('#ffff55'), closed: hex('#ff5555'),
+} : {
+  deliver: hex('#ffffff'), quiet: hex('#ffffff'), refuel: hex('#ffffff'), transit: hex('#aaaaaa'), spare: hex('#ffffff'), tanker: hex('#aaaaaa'), base: hex('#aaaaaa'), hq: hex('#ffffff'),
+  track: hex('#555555'), trackOn: hex('#aaaaaa'), trackBad: hex('#555555'), trackCare: hex('#ffff55'), reindeer: hex('#aaaaaa'), closed: hex('#ff5555'),
 };
 
 export function createFleetLayer(globe, routes, R, sc) {
@@ -194,12 +199,7 @@ export function createFleetLayer(globe, routes, R, sc) {
   // ---- scene objects
   const J = pointsLayer(jets.length, 'square', 3);
   const T = pointsLayer(tankers.length, 'diamond', 5);
-  const Bp = pointsLayer(bases.length, 'hex', 5);
-  // busy rings: a second hexagon around each base, brightness from departures and landings within ±10 min
-  const Bring = pointsLayer(bases.length, 'hexring', 11);
-  Bring.pts.material.blending = THREE.AdditiveBlending; Bring.pts.material.depthWrite = false; Bring.pts.material.alphaTest = 0.05;
-  bases.forEach((b, i) => Bring.pos.set(b.xyz.map((x) => x * R_BASE), i * 3));
-  Bring.geo.attributes.position.needsUpdate = true; Bring.geo.computeBoundingSphere();
+  const Bp = pointsLayer(bases.length, 'box', 9);
   const moves = bases.map(() => []);
   for (const sx of sectors) { if (sx.failed?.grounded) continue; moves[sx.base_dep].push(sx.t_depart); moves[sx.base_arr].push(sx.failed ? sx.failed.t_land : sx.t_land); }
   for (const so of R.sorties) { moves[so.base].push(so.depart); moves[so.land_base].push(so.home); }
@@ -208,7 +208,6 @@ export function createFleetLayer(globe, routes, R, sc) {
     let lo = 0, hi = m.length; while (lo < hi) { const md = (lo + hi) >> 1; if (m[md] < t - w) lo = md + 1; else hi = md; }
     let c = 0; for (let i = lo; i < m.length && m[i] <= t + w; i++) c++; return c;
   };
-  add(Bring.pts);
   // refuel arcs (tanker to receiver while in contact) and crew shuttle arcs (C-27 flights)
   const arcN = 12;
   const arcPos = new Float32Array(jets.length * arcN * 6), arcCol = new Float32Array(arcPos.length);
@@ -224,9 +223,9 @@ export function createFleetLayer(globe, routes, R, sc) {
   shGeo.setAttribute('color', new THREE.BufferAttribute(shCol, 3));
   const shLines = add(new THREE.LineSegments(shGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
   shLines.frustumCulled = false;
-  const SHUTTLE = hex('#ffff55');
+  const SHUTTLE = hex(COLOR ? '#ffff55' : '#555555');
   const arcPoint = (a, b, u, lift) => { const p = slerpXYZ(a, b, u), h = 1 + lift * Math.sin(Math.PI * u); return [p[0] * h, p[1] * h, p[2] * h]; };
-  const Rd = pointsLayer(1, 'star', 7);
+  const Rd = pointsLayer(1, 'star', 9);
   bases.forEach((b, i) => { Bp.pos.set(b.xyz.map((x) => x * R_BASE), i * 3); Bp.col.set(b.hq ? COLORS.hq : COLORS.base, i * 3); });
   Bp.geo.attributes.position.needsUpdate = true; Bp.geo.attributes.color.needsUpdate = true;
   Bp.geo.computeBoundingSphere();
@@ -253,7 +252,7 @@ export function createFleetLayer(globe, routes, R, sc) {
   rtGeo.setAttribute('color', new THREE.BufferAttribute(rtCol, 3));
   const rtLines = add(new THREE.LineSegments(rtGeo, new THREE.LineBasicMaterial({ vertexColors: true })));
 
-  // the ceremonial sleigh: faint path and a gold star
+  // the ceremonial sleigh: its path and a marker
   let rdLine = null;
   const rdPts = R.reindeer ? R.reindeer.points : null;
   if (rdPts) {
@@ -261,7 +260,7 @@ export function createFleetLayer(globe, routes, R, sc) {
     for (let i = 1; i < rdPts.length; i++) p.push(...latLonToXYZ(rdPts[i - 1][1], rdPts[i - 1][2], 1.006), ...latLonToXYZ(rdPts[i][1], rdPts[i][2], 1.006));
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    rdLine = add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xaa5500 /* EGA brown */ })));
+    rdLine = add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: COLOR ? 0xaa5500 : 0x555555 })));
   }
   const reindeerAt = (t) => {
     if (!rdPts || t < rdPts[0][0] || t > rdPts.at(-1)[0]) return null;
@@ -299,16 +298,6 @@ export function createFleetLayer(globe, routes, R, sc) {
   const vis = { jets: true, tankers: true, bases: true, reindeer: true };
   const busy = new Float32Array(bases.length);
   const arcTankerIndex = new Map(tankers.map((tk, i) => [tk.id, i]));
-  // called every frame: busy bases pulse, tanker markers breathe
-  function pulseBases(now) {
-    const ph = 0.55 + 0.45 * Math.sin(now / 260);
-    bases.forEach((b, i) => {
-      const c = b.hq ? COLORS.hq : hex('#55ffff'), w = busy[i] > 0 ? (ph > 0.55 ? 1 : 0.35) : 0; // on/off blink, no fades
-      Bring.col.set(c.map((x) => x * w), i * 3);
-    });
-    Bring.geo.attributes.color.needsUpdate = true;
-    T.pts.material.size = Math.sin(now / 400) > 0 ? 5 : 4; // tankers blink between two sizes
-  }
   const state = {};
   let lastTrackKey = null;
   function update(t) {
@@ -341,12 +330,11 @@ export function createFleetLayer(globe, routes, R, sc) {
       const ti = tIdx.get(so.ac); if (ti == null) return;
       const tit = current(tankers[ti], t); if (!tit) return;
       const a = it.pos(t, it.t0, it.t1), b = tit.pos(t, tit.t0, tit.t1);
-      const pulse = 0.6 + 0.4 * Math.sin(t * 6 + k);
       for (let s2 = 0; s2 < arcN; s2++) {
         const q = (k * arcN + s2) * 6;
         arcPos.set(arcPoint(a, b, s2 / arcN, 0.01).map((x) => x * R_JET), q);
         arcPos.set(arcPoint(a, b, (s2 + 1) / arcN, 0.01).map((x) => x * R_JET), q + 3);
-        arcCol.set(COLORS.refuel.map((x) => x * pulse * 1.6), q); arcCol.set(COLORS.refuel.map((x) => x * pulse * 1.6), q + 3);
+        arcCol.set(COLORS.refuel, q); arcCol.set(COLORS.refuel, q + 3);
       }
     });
     arcGeo.attributes.position.needsUpdate = true; arcGeo.attributes.color.needsUpdate = true;
@@ -363,7 +351,7 @@ export function createFleetLayer(globe, routes, R, sc) {
       }
     });
     shGeo.attributes.position.needsUpdate = true; shGeo.attributes.color.needsUpdate = true;
-    // busy bases: ring brightness from aircraft movements within ±10 min (pulse added each frame by pulseBases)
+    // busy bases: aircraft movements within ±10 min
     bases.forEach((b, i) => { busy[i] = Math.min(1, countNear(moves[i], t, 10) / 6); });
     const onTrack = new Set();
     tankers.forEach((tk, k) => {
@@ -429,17 +417,17 @@ export function createFleetLayer(globe, routes, R, sc) {
 
   return {
     positions: { jets: J.pos, tankers: T.pos, bases: Bp.pos },
-    jets, tankers, bases, tracks, state, update, setHomes, pulseBases, current, busy, nodeHomes: () => nodeHomes, deliveredBy, transferredBy, missedHomes, pick, jetStatus, tankerStatus,
+    jets, tankers, bases, tracks, state, update, setHomes, current, busy, nodeHomes: () => nodeHomes, deliveredBy, transferredBy, missedHomes, pick, jetStatus, tankerStatus,
     // colour each base marker ([r, g, b] 0-1 per base), or back to the default colours with null
     setBaseColors(cols) {
-      bases.forEach((b, i) => Bp.col.set(cols ? cols[i] : b.hq ? COLORS.hq : COLORS.base, i * 3));
+      bases.forEach((b, i) => Bp.col.set(cols?.[i] || (b.hq ? COLORS.hq : COLORS.base), i * 3));
       Bp.geo.attributes.color.needsUpdate = true;
     },
     setVisible(name, on) {
       vis[name] = on;
       if (name === 'jets') { J.pts.visible = on; trails.visible = on; }
       if (name === 'tankers') { T.pts.visible = on; rtLines.visible = on; arcs.visible = on; }
-      if (name === 'bases') { Bp.pts.visible = on; Bring.pts.visible = on; }
+      if (name === 'bases') { Bp.pts.visible = on; }
       if (name === 'reindeer') { Rd.pts.visible = on; if (rdLine) rdLine.visible = on; }
     },
     dispose() {

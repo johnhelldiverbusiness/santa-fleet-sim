@@ -110,6 +110,6 @@ export function startBoot({ mode = null, replay = false } = {}) {
     step: (k, fact) => { if (fact) facts[k] = fact; done[k] = true; },
     fail: (k) => { failed[k] = true; },
     scenario: (sc) => { const d = new Date(`${sc.delivery_window.date_local.value}T00:00:00Z`); opDate = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; },
-    finished,
+    finished, full: full && !replay && mode !== '0',
   };
 }

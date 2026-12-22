@@ -887,3 +887,15 @@ totals use it. The model has three flight-deck seats' worth of windows; the card
 ### Checks
 - Vitest 128 and pytest 38 pass. In headless Chrome at 1600x913 and 1280x720: no page errors, no outside requests, no
   characters outside the IBM set. 60 frames a second at 1600x913 while playing at 1,000x.
+
+## Military look, War Room, messages and launch authorization
+
+- **Color** in the military look means a status only: yellow caution, red warning. The earlier look is kept as STYLE COLOR.
+- **SLEIGHCON** is our own scale, worked out from the simulated night: 1 homes missed, 2 crew down (ejection until
+  pickup), 3 a base closed or a sector waiting for a spare, 4 a storm forecast, 5 none of these.
+- **Board fuel** is special fuel as a share of the stock at the start of the night, from the 30-minute logistics series;
+  the time in the AS OF column is that of the step. A dash: the base needs no special fuel tonight.
+- **Messages** use the general shape of military traffic (precedence, date-time group, from, to, BT, numbered
+  paragraphs). They are not copies of a real format. Each one comes from an event or order in the simulation.
+- **Authorization codes** are worked out from the plan and shown on the screen. They are part of the setting, not security.
+- **Midnight line** on the board is mean solar midnight; delivery windows still use real time zones.

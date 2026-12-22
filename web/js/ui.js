@@ -1,6 +1,7 @@
 // Screen basics shared by both pages: the character grid, the monitor type, code page 437 text, and chart drawing with
 // real pixels. The whole interface is laid out in EGA pixels (8 x 14 characters) and scaled up by a whole number.
 import { EGA } from './crt.js';
+import { COLOR } from './theme.js';
 
 // the largest whole scale that still leaves EGA's 80 x 25 characters (640 x 350); phones get 1:1
 export const gridScale = (w, h) => Math.max(1, Math.floor(Math.min(w / 640, h / 350)));
@@ -67,7 +68,8 @@ export function placeTip(tip, e) {
 
 // ---- charts
 // The same three series styles everywhere: colour plus a line pattern, so they also work on a one-colour monitor.
-export const CH = { a: { color: 'var(--lcyan)' }, b: { color: 'var(--yellow)', dash: '6 2' }, c: { color: 'var(--lgreen)', dash: '2 2' }, ref: { color: 'var(--lgrey)', dash: '1 3' } };
+export const CH = COLOR ? { a: { color: 'var(--lcyan)' }, b: { color: 'var(--yellow)', dash: '6 2' }, c: { color: 'var(--lgreen)', dash: '2 2' }, ref: { color: 'var(--lgrey)', dash: '1 3' } } : { a: { color: 'var(--white)' }, b: { color: 'var(--lgrey)', dash: '6 2' }, c: { color: 'var(--lgrey)', dash: '2 2' }, ref: { color: 'var(--dgrey)', dash: '1 3' } };
+export const BAR = COLOR ? 'var(--lcyan)' : 'var(--lgrey)';
 // legend drawn from the series themselves, so it cannot disagree with the chart
 export function legend(id, items, { swatch = false } = {}) {
   const el = document.querySelector(`[data-legend="${id}"]`);
@@ -108,7 +110,7 @@ export function pixelate(el) {
   for (const n of svg.querySelectorAll('line, rect, path')) {
     if (n.matches('.now, .hover, .hit') || n.getAttribute('fill') === 'transparent') continue;
     const g = (k) => +n.getAttribute(k);
-    const stroke = n.getAttribute('stroke') || (n.closest('.grid') ? 'var(--dgrey)' : null), fill = n.getAttribute('fill') || (n.matches('.bar') ? 'var(--lcyan)' : null);
+    const stroke = n.getAttribute('stroke') || (n.closest('.grid') ? 'var(--dgrey)' : null), fill = n.getAttribute('fill') || (n.matches('.bar') ? BAR : null);
     const dash = (n.getAttribute('stroke-dasharray') || (n.closest('.grid') ? '1 3' : '')).split(' ').map(Number).filter(Boolean);
     const w = Math.max(1, Math.round(parseFloat(n.getAttribute('stroke-width') || 1)));
     if (n.tagName === 'rect') items.push({ r: [g('x'), g('y'), g('width'), g('height')], c: fill });

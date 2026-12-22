@@ -1,4 +1,4 @@
-import { CH, legend, pixelate, placeTip } from './ui.js';
+import { BAR, CH, legend, pixelate, placeTip } from './ui.js';
 // Stage 7 panel: logistics for the simulated night, and the Monte Carlo of things going wrong.
 // renderLogistics(ctx) and renderMonteCarlo(ctx, mc) fill the sections in index.html; logisticsChecks / logisticsHandChecks
 // feed the shared check lists. ctx = { E, sc, $, fmtBig, lineChart, val }.
@@ -17,15 +17,14 @@ export function renderLogistics(ctx) {
   const S = L.supply, P = L.people, Mn = L.maintenance, C = L.cost, Sv = L.services;
   $('l-tiles').innerHTML = [
     ['Fuel for the night', `${fmtBig(S.fuel_special_t + S.fuel_jet_t)} t`, `special ${fmtBig(S.fuel_special_t)} t · jet ${fmtBig(S.fuel_jet_t)} t, + ${pct(ctx.val(sc, 'logistics.supply.reserve_share'), 0)} reserve`],
-    ['Supply ships', `${S.ships}`, `${S.ship_trips} voyages from ${S.production_sites.length} hidden production sites`],
+    ['Supply ships', `${S.ships}`, `${S.ship_trips} voyages from ${S.production_sites.length} production sites`],
     ['C-26 Sleighlifters', `${S.c26_total}`, `${S.c26_preseason} for the pre-season airlift, ${S.c26_night} for tonight's top-ups`],
-    ['Elves on the job', fmtBig(P.total), `${fmtBig(P.flight_total)} flying, ${fmtBig(P.ground_crews)} ground crew`],
+    ['Elves assigned', fmtBig(P.total), `${fmtBig(P.flight_total)} flying, ${fmtBig(P.ground_crews)} ground crew`],
     ['Maintenance', `${fmtBig(Mn.mmh_total)} h`, `elf-hours for tonight's ${fmtBig(Object.values(Mn.flight_hours).reduce((a, b) => a + b, 0))} flight hours`],
-    ['Cost, in cookies', fmtBig(C.cookies), `${fmtBig(C.fuel_t)} t fuel, ${fmtBig(C.flight_hours)} flight h, ${fmtBig(C.crew_hours)} crew h, ${fmtBig(C.parts_used)} parts`],
   ].map(([l, v, s]) => `<div class="tile"><div class="tile-label">${l}</div><div class="tile-value">${v}</div><div class="tile-sub">${s}</div></div>`).join('');
 
   // ---- supply chain
-  $('l-supply').innerHTML = `<p class="hint">Fuel comes from ${S.production_sites.length} hidden coastal production sites (placed by the optimizer to serve the bases' needs: ${S.production_sites.map((p) => p.name).join(', ')}). Ships of ${fmtBig(ctx.val(sc, 'logistics.supply.ship_capacity_t'))} t at ${ctx.val(sc, 'logistics.supply.ship_speed_kmh')} km/h (${(ctx.val(sc, 'logistics.supply.ship_speed_kmh') / 1.852).toFixed(0)} kn) carry it to the port nearest each base over ${ctx.val(sc, 'logistics.supply.fuel_window_days')} days: ${S.ship_trips} voyages, ${fmtBig(S.ship_days)} ship-days, so ${S.ships} ships. Bases more than ${ctx.val(sc, 'logistics.supply.inland_by_air_km')} km inland get theirs by C-26 from the port (${fmtBig(S.inland_trips)} trips), and ${fmtBig(S.kit_tonnes)} t of kit and elves fly from North Pole HQ (${fmtBig(S.kit_trips)} trips). Special fuel and jet fuel are stored and tracked separately.</p>
+  $('l-supply').innerHTML = `<p class="hint">Fuel comes from ${S.production_sites.length} coastal production sites (placed by the optimizer to serve the bases' needs: ${S.production_sites.map((p) => p.name).join(', ')}). Ships of ${fmtBig(ctx.val(sc, 'logistics.supply.ship_capacity_t'))} t at ${ctx.val(sc, 'logistics.supply.ship_speed_kmh')} km/h (${(ctx.val(sc, 'logistics.supply.ship_speed_kmh') / 1.852).toFixed(0)} kn) carry it to the port nearest each base over ${ctx.val(sc, 'logistics.supply.fuel_window_days')} days: ${S.ship_trips} voyages, ${fmtBig(S.ship_days)} ship-days, so ${S.ships} ships. Bases more than ${ctx.val(sc, 'logistics.supply.inland_by_air_km')} km inland get theirs by C-26 from the port (${fmtBig(S.inland_trips)} trips), and ${fmtBig(S.kit_tonnes)} t of kit and elves fly from North Pole HQ (${fmtBig(S.kit_trips)} trips). Special fuel and jet fuel are stored and tracked separately.</p>
     <p class="hint">Tonight, a base short of fuel calls a C-26 top-up from its port: ${S.night_resupply} top-up flights${S.night_resupply ? ', each landing 30 min before the draw that needs it' : ''}. The C-26 fleet is sized for these legs, not for flying every tonne from HQ.</p>
     <p class="hint">Support aircraft need ${S.support_kc25_contacts} KC-25 contacts (E-25 sorties past ${ctx.val(sc, 'support.e25.unrefuelled_h')} h, far HH-28 orbits). They are scattered over the globe, so each gets its own KC-25 (a ${S.support_sortie_h.toFixed(1)} h sortie): ${S.support_tankers} more tankers, ${E.totals.tankers + S.support_tankers} scheduled in all. If one tanker could reach several in turn it would be as few as ${S.support_tankers_min}.</p>`;
 
@@ -60,7 +59,7 @@ export function renderLogistics(ctx) {
     <tr><td>Air traffic and ground controllers</td><td>${n0(P.controllers)}</td></tr><tr><td>Tinsel network staff</td><td>${n0(P.comms)}</td></tr>
     <tr><td>Medical staff</td><td>${n0(P.medical)}</td></tr><tr><td>Cooks</td><td>${n0(P.cooks)}</td></tr>
     <tr><td><b>Total</b></td><td><b>${n0(P.total)}</b></td></tr></tbody></table>
-    <p class="hint">Tonight: ${fmtBig(Sv.meals_night)} meals and ${fmtBig(Sv.cookies_night)} cookies (${ctx.val(sc, 'logistics.people.meals_per_shift')} meals and ${ctx.val(sc, 'logistics.people.cookies_per_shift')} cookies per elf per shift), ${fmtBig(Sv.beds)} beds, ${Sv.power_mw.toFixed(0)} MW of power and heat across the bases, ${fmtBig(Sv.deice_l)} L (${fmtBig(Sv.deice_l / 3.785)} US gal) of de-icing fluid for ${fmtBig(Sv.deice_departures)} departures at ${Sv.cold_bases} cold bases. The reindeer eat ${fmtBig(Sv.reindeer_feed_kg)} kg of lichen over the season. Runways: every base has ${fmtBig(ctx.val(sc, 'logistics.bases.fob_runway_m'))} m (${fmtBig(ctx.val(sc, 'logistics.bases.fob_runway_m') * 3.2808)} ft), enough for every type (SR-72S needs ${fmtBig(ctx.val(sc, 'logistics.bases.runway_m').sr72s)} m).</p>`;
+    <p class="hint">Tonight: ${fmtBig(Sv.meals_night)} meals (${ctx.val(sc, 'logistics.people.meals_per_shift')} per elf per shift), ${fmtBig(Sv.beds)} beds, ${Sv.power_mw.toFixed(0)} MW of power and heat across the bases, ${fmtBig(Sv.deice_l)} L (${fmtBig(Sv.deice_l / 3.785)} US gal) of de-icing fluid for ${fmtBig(Sv.deice_departures)} departures at ${Sv.cold_bases} cold bases. The reindeer eat ${fmtBig(Sv.reindeer_feed_kg)} kg of lichen over the season. Runways: every base has ${fmtBig(ctx.val(sc, 'logistics.bases.fob_runway_m'))} m (${fmtBig(ctx.val(sc, 'logistics.bases.fob_runway_m') * 3.2808)} ft), enough for every type (SR-72S needs ${fmtBig(ctx.val(sc, 'logistics.bases.runway_m').sr72s)} m).</p>`;
 
   // ---- maintenance and parts
   $('l-maint').innerHTML = `<table class="support"><thead><tr><th>Type</th><th>Flight h</th><th>MMH/FH</th><th>Maint. h</th></tr></thead><tbody>
@@ -109,7 +108,7 @@ function renderTimeline(ctx) {
   days.forEach((d, i) => {
     if (d.c26 <= 0) return;
     const h = y(0) - y(d.c26);
-    svg += `<rect class="bar" data-i="${i}" x="${x(i) + 1}" y="${y(d.c26)}" width="${Math.max(1, bw - 2)}" height="${h}" rx="${Math.min(2, (bw - 2) / 2)}" fill="${d.day === 0 ? 'var(--yellow)' : 'var(--lcyan)'}"/>`;
+    svg += `<rect class="bar" data-i="${i}" x="${x(i) + 1}" y="${y(d.c26)}" width="${Math.max(1, bw - 2)}" height="${h}" rx="${Math.min(2, (bw - 2) / 2)}" fill="${d.day === 0 ? 'var(--white)' : BAR}"/>`;
   });
   svg += `<rect class="hit" x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent"/></svg>`;
   const el = $('l-timeline');
@@ -190,7 +189,7 @@ export function renderMonteCarlo(ctx, mc) {
     <tr><td>KC-25 breaks down</td><td>${m.tanker_failures.toFixed(2)}</td><td class="l">Spare KC-25 launches; jets wait up to ${ctx.val(ctx.sc, 'events.jet_max_wait_min')} min on reserve, else abort and a spare SR-72S takes over</td></tr>
     <tr><td>Base closed by a storm</td><td>${m.storms.toFixed(2)}</td><td class="l">Forecast ${ctx.val(ctx.sc, 'events.storm_forecast_h')} h ahead: its sectors are flown by spares from open bases, tanker sorties launch elsewhere, ${m.diversions.toFixed(1)} landings divert</td></tr>
     <tr><td>Tinsel network outage</td><td>${m.outages.toFixed(2)}</td><td class="l">Tanker joins in the region by voice, ${ctx.val(ctx.sc, 'events.outage_rendezvous_delay_min')} min slower each</td></tr>
-    <tr><td>Naughty/nice list changes</td><td>${fmtBig(m.list_changes)}</td><td class="l">Before the jet passes: applied. After: nice children go on the zone's mop-up run (${m.mopup_adds.toFixed(0)} on ${m.mopup_runs.toFixed(0)} runs) until the list closes ${ctx.val(ctx.sc, 'events.list_freeze_min')} min before the window ends; ${m.list_next_year.toFixed(0)} later ones wait for next year</td></tr>
+    <tr><td>Recipient list changes</td><td>${fmtBig(m.list_changes)}</td><td class="l">Before the jet passes: applied. After: additions go on the zone's mop-up run (${m.mopup_adds.toFixed(0)} on ${m.mopup_runs.toFixed(0)} runs) until the list closes ${ctx.val(ctx.sc, 'events.list_freeze_min')} min before the window ends; ${m.list_next_year.toFixed(0)} later ones wait for next year</td></tr>
     <tr><td>Spare SR-72S flights</td><td>${m.spare_flights.toFixed(1)}</td><td class="l">for ${m.jets_lost.toFixed(1)} jets lost to any cause</td></tr>
     </tbody></table>`;
   const ex = mc.worst && mc.worst.late > 0 ? mc.worst : mc.sample;

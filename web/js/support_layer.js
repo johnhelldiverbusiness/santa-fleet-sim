@@ -1,12 +1,13 @@
 // Stage 6 on the globe: E-25 command aircraft with their region circles, RQ-24 scouts on their paths, the Tinsel relay
 // network and HH-28 rescue cover. Drawn from the engine result's `support` block (web/js/sim/support.js).
 import * as THREE from 'three';
-import { latLonToXYZ } from './geo.js';
+import { latLonToXYZ, inFront } from './geo.js';
+import { COLOR } from './theme.js';
 import { slerpXYZ } from './routes.js';
 
 const R_KM = 6371.0088;
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-export const SUPPORT_COLORS = { e25: hex('#5555ff'), rq24: hex('#00aaaa'), tinsel: hex('#aaaaaa'), hh28: hex('#ff5555') }; // EGA entries
+export const SUPPORT_COLORS = COLOR ? { e25: hex('#5555ff'), rq24: hex('#00aaaa'), tinsel: hex('#aaaaaa'), hh28: hex('#ff5555') } : { e25: hex('#aaaaaa'), rq24: hex('#aaaaaa'), tinsel: hex('#555555'), hh28: hex('#aaaaaa') }; // red is kept for a crew down
 const ALT = { e25: 1 + 10.7 / R_KM, rq24: 1 + 18 / R_KM, tinsel: 1 + 20 / R_KM, hh28: 1 + 3 / R_KM };
 
 function sprite(shape) {
@@ -45,13 +46,13 @@ function points(n, shape, size, color) {
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(Math.max(1, n) * 3);
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const obj = new THREE.Points(geo, new THREE.PointsMaterial({ size, sizeAttenuation: false, map: sprite(shape), transparent: true, alphaTest: 0.3, color: new THREE.Color(...color) }));
+  const obj = new THREE.Points(geo, inFront(new THREE.PointsMaterial({ size, sizeAttenuation: false, map: sprite(shape), transparent: true, alphaTest: 0.3, color: new THREE.Color(...color) })));
   return { geo, pos, obj };
 }
-const lines = (arr, color, opacity) => {
+const lines = (arr, color) => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(arr.length ? arr : [0, 0, 0, 0, 0, 0]), 3));
-  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(...color) }) /* solid EGA colour; opacity unused */);
+  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(...color) }));
 };
 
 // position along a timed path [[t, lat, lon], ...] (null outside it)
@@ -86,7 +87,7 @@ export function createSupportLayer(globe, R) {
   const e25RingGeo = new THREE.BufferGeometry();
   const e25RingPos = new Float32Array(maxRings * ringN * 2 * 3);
   e25RingGeo.setAttribute('position', new THREE.BufferAttribute(e25RingPos, 3));
-  const e25Rings = add(new THREE.LineSegments(e25RingGeo, new THREE.LineBasicMaterial({ color: new THREE.Color(...SUPPORT_COLORS.e25) })));
+  const e25Rings = add(new THREE.LineSegments(e25RingGeo, new THREE.LineBasicMaterial({ color: COLOR ? 0x5555ff : 0x555555 })));
   groups.e25.push(e25Rings);
 
   // RQ-24 drones and their faint paths
@@ -97,7 +98,7 @@ export function createSupportLayer(globe, R) {
   for (const d of rq) for (let k = 0; k + 1 < d.path.length; k++) {
     rqLine.push(...latLonToXYZ(d.path[k][1], d.path[k][2], ALT.rq24), ...latLonToXYZ(d.path[k + 1][1], d.path[k + 1][2], ALT.rq24));
   }
-  const rqPath = add(lines(rqLine, SUPPORT_COLORS.rq24, 0.18)); groups.rq24.push(rqPath);
+  const rqPath = add(lines(rqLine, COLOR ? SUPPORT_COLORS.rq24 : hex('#555555'))); groups.rq24.push(rqPath);
 
   // Tinsel relays (static) and their link circles
   const tin = S.tinsel.sites.map(([lat, lon], i) => ({ kind: 'tinsel', id: i + 1, lat, lon }));
@@ -107,7 +108,7 @@ export function createSupportLayer(globe, R) {
   add(tinPts.obj); groups.tinsel.push(tinPts.obj);
   const tinRing = [];
   for (const p of tin) tinRing.push(...ringSegs(ring(p.lat, p.lon, S.tinsel.radius_km, ALT.tinsel, 32)));
-  groups.tinsel.push(add(lines(tinRing, SUPPORT_COLORS.tinsel, 0.12)));
+  groups.tinsel.push(add(lines(tinRing, COLOR ? SUPPORT_COLORS.tinsel : hex('#555555'))));
 
   // HH-28 rescue sites, airborne alert orbits, and their reach
   const hh = [...S.hh28.sites.map((s, i) => ({ kind: 'hh28', id: i + 1, ...s, orbit: false })),
@@ -118,7 +119,7 @@ export function createSupportLayer(globe, R) {
   add(hhPts.obj); groups.hh28.push(hhPts.obj);
   const hhRing = [];
   for (const p of hh) hhRing.push(...ringSegs(ring(p.lat, p.lon, S.hh28.reach_km, ALT.hh28, 64)));
-  groups.hh28.push(add(lines(hhRing, SUPPORT_COLORS.hh28, 0.22)));
+  groups.hh28.push(add(lines(hhRing, COLOR ? SUPPORT_COLORS.hh28 : hex('#555555'))));
 
   // tonight's rescues: the HH-28 on its way, always shown
   const resc = (R.rescues || []).map((r) => ({ kind: 'rescue', r, path: [[r.t_launch, r.from_lat, r.from_lon], [r.t_scene, r.at_lat, r.at_lon], [r.t_pickup, r.at_lat, r.at_lon], [r.t_home, B[r.home_base].lat, B[r.home_base].lon]] }));

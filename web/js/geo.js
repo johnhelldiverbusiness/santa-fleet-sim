@@ -22,6 +22,22 @@ export function latLonToXYZ(lat, lon, radius = 1) {
   ];
 }
 
+// a flat marker sits a little in front of the round Earth, or its lower half would sink into it
+export function inFront(m) {
+  m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vec4 nearer = projectionMatrix * (mvPosition + vec4(0.0, 0.0, 0.03, 0.0)); gl_Position.z = nearer.z / nearer.w * gl_Position.w;'); };
+  return m;
+}
+
+// country outlines -> line pieces [lon, lat, lon, lat]: a border shared by two countries is in the file twice, a coast once
+export function splitBorders(rings) {
+  const seen = new Map(), key = (a, b, c, d) => (a < c || (a === c && b < d) ? `${a},${b},${c},${d}` : `${c},${d},${a},${b}`);
+  const each = (f) => { for (const r of rings) for (let i = 0; i + 3 < r.length; i += 2) f(r[i], r[i + 1], r[i + 2], r[i + 3]); };
+  each((...s) => { const k = key(...s); seen.set(k, (seen.get(k) || 0) + 1); });
+  const coast = [], inland = [];
+  each((...s) => { if (s[1] < -89.9 && s[3] < -89.9) return; const n = seen.get(key(...s)); if (n > 1) { if (n < 1e9) { inland.push(s); seen.set(key(...s), 1e9); } } else coast.push(s); });
+  return { coast, inland };
+}
+
 // centre of a grid cell
 export function cellCenter(row, col, cellDeg) {
   return [90 - (row + 0.5) * cellDeg, -180 + (col + 0.5) * cellDeg];

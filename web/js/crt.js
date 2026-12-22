@@ -12,8 +12,6 @@ export const EGA = {
   black: '#000000', blue: '#0000aa', green: '#00aa00', cyan: '#00aaaa', red: '#aa0000', magenta: '#aa00aa', brown: '#aa5500', lightgrey: '#aaaaaa',
   darkgrey: '#555555', lightblue: '#5555ff', lightgreen: '#55ff55', lightcyan: '#55ffff', lightred: '#ff5555', lightmagenta: '#ff55ff', yellow: '#ffff55', white: '#ffffff',
 };
-// An EGA card shows any 16 of 64 colours in its 350-line mode. The map swaps magenta for dark green, for land at night.
-export const MAP_PALETTE = Object.values({ ...EGA, magenta: '#005500' });
 const rgb = (list) => list.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255));
 
 const vert = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -21,7 +19,7 @@ const vert = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(posit
 const quantFrag = `
 uniform sampler2D src;
 uniform vec2 srcSize;
-uniform float mono;
+uniform float mono, grey;
 uniform vec3 pal[16], monoLo, monoHi;
 varying vec2 vUv;
 float m2(vec2 c) { return 2.0 * c.x * (1.0 - c.y) + c.y * (3.0 - 2.0 * c.x); } // [[0, 2], [3, 1]]
@@ -42,6 +40,7 @@ void main() {
     float l = dot(best, vec3(0.30, 0.59, 0.11));
     best = l < 0.22 ? vec3(0.0) : l < 0.62 ? monoLo : monoHi;
   }
+  else if (grey > 0.5) { float l = dot(best, vec3(0.30, 0.59, 0.11)); best = vec3(l < 0.1 ? 0.0 : l < 0.36 ? 0.3333 : l < 0.72 ? 0.6667 : 1.0); }
   gl_FragColor = vec4(best, 1.0);
 }`;
 // pass 2, at screen resolution: square pixels, plus light bleeding from bright neighbours near a pixel's edge
@@ -63,12 +62,12 @@ let pair = null; // the page's one-colour monitor, if it is one
 const all = new Set();
 if (typeof window !== 'undefined') window.addEventListener('monitor', (e) => { pair = e.detail; all.forEach((c) => c.set({})); });
 
-export function createCRT(renderer, { palette = Object.values(EGA) } = {}) {
+export function createCRT(renderer, { palette = Object.values(EGA), grey = false } = {}) {
   const opt = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
   const rt = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: true });
   const rq = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
   const srcSize = { value: new THREE.Vector2(4, 4) };
-  const uq = { src: { value: rt.texture }, srcSize, mono: { value: 0 }, monoLo: { value: new THREE.Vector3() }, monoHi: { value: new THREE.Vector3() }, pal: { value: rgb(palette).map((p) => new THREE.Vector3(...p)) } };
+  const uq = { src: { value: rt.texture }, srcSize, mono: { value: 0 }, grey: { value: grey ? 1 : 0 }, monoLo: { value: new THREE.Vector3() }, monoHi: { value: new THREE.Vector3() }, pal: { value: rgb(palette).map((p) => new THREE.Vector3(...p)) } };
   const u = { ega: { value: rq.texture }, srcSize, glow: { value: 0.3 } };
   const mk = (uniforms, fragmentShader) => { const sc = new THREE.Scene(); sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader, depthTest: false, depthWrite: false }))); return sc; };
   const quantScene = mk(uq, quantFrag), post = mk(u, frag);

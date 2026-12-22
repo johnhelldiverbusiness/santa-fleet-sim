@@ -69,12 +69,19 @@ open http://localhost:8765/web/
    framebuffer with ordered dithering and a CRT shader, wireframe aircraft, the IBM EGA 8x14 font, a BIOS boot
    screen, a classification banner, scanlines with an off switch, reduce-motion; call signs everywhere (SLEIGH 101, MISTLETOE 01, ...), a Zulu
    mission clock, an alert feed built only from the simulation's events (click a line to jump there), camera modes
-   (orbit, follow, refuel cam with the real models, cinematic cuts between real moments; keys 0–4), a radar of nearby
+   (orbit, follow, refuel cam with the real models, keys 0-3), a radar of nearby
    aircraft, aurora, blinking hex bases, refuel and shuttle arcs, optional sound; rebuilt aircraft models with
    working parts, IR-only lights, low-vis markings, UV-only candy-cane stripes, and the original sleigh. No simulation
    numbers changed. Details and checks: ASSUMPTIONS.md, "Visual pass".
 11. **80s pass and tonight's events** — done. Current look and controls (this replaces the layout described in 9 and 10):
    - The whole page is one EGA text screen: 8x14 IBM characters, 16 colors, scanlines and dot mask over everything.
+     Two looks, switched in SETUP or with `STYLE COLOR` / `STYLE MILITARY`: military (the default) is grey on black with
+     an outline map, where yellow is a caution and red needs action; color is the full 16-color EGA picture.
+   - **War Room board** (key B or `BOARD`): flat map with military symbols and track numbers, base readiness, SLEIGHCON 5
+     to 1 worked out from the night, alerts that wait for `ACK`, and a zoom to the rescue when a crew ejects.
+   - **Message traffic** (key M or `TRAFFIC`): every closure, fault, ejection, rescue and order as a formatted message.
+   - **Launch authorization** after the full start-up: checklist and two codes from the card; the clock is held until
+     then (Esc looks around, `AUTHORIZE` brings it back). All times are Zulu.
      Ten pages on **F1-F10** (globe, tonight, feed, fleet, events, logistics, realism, tracker, checks, setup).
    - **Start-up**: a terminal logon (it fills itself in), then a system log of the real files being loaded with their
      sizes and counts, then a small program box for about a second, then the program. Any key skips it. The log shows

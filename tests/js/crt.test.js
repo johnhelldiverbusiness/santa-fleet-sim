@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { createCRT, EGA, MAP_PALETTE } from '../../web/js/crt.js';
+import { createCRT, EGA } from '../../web/js/crt.js';
+import { COLORS } from '../../web/js/fleet.js';
+import { SUPPORT_COLORS } from '../../web/js/support_layer.js';
 import { gridSize, gridScale, cp437, linePixels, pathPoints } from '../../web/js/ui.js';
 
 describe('the 1980s display', () => {
@@ -10,10 +12,10 @@ describe('the 1980s display', () => {
     for (const h of c) for (const i of [1, 3, 5]) expect(['00', '55', 'aa', 'ff']).toContain(h.slice(i, i + 2));
     expect(EGA.brown).toBe('#aa5500'); // the EGA brown (not dark yellow)
   });
-  it('the map palette is 16 of the 64 colours an EGA card can make, with dark green for land at night', () => {
-    expect(new Set(MAP_PALETTE).size).toBe(16);
-    for (const h of MAP_PALETTE) for (const i of [1, 3, 5]) expect(['00', '55', 'aa', 'ff']).toContain(h.slice(i, i + 2));
-    expect(MAP_PALETTE).toContain('#005500'); expect(MAP_PALETTE).not.toContain('#aa00aa');
+  it('color on the map means a status: everything else is grey', () => {
+    const { trackCare, closed, ...rest } = COLORS;
+    for (const c of [...Object.values(rest), ...Object.values(SUPPORT_COLORS)]) expect(new Set(c).size).toBe(1);
+    expect(new Set(trackCare).size).toBe(2); expect(new Set(closed).size).toBe(2);
   });
   it('the picture has one pixel per page pixel, drawn at a whole number of device pixels', () => {
     let set = null; const crt = createCRT({ setPixelRatio() {}, setSize: (w, h) => { set = [w, h]; } });

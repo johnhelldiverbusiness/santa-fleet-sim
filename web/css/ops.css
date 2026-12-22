@@ -1,0 +1,27 @@
+/* The board, message traffic and authorization screens: shared by both looks. */
+#board { flex: 1; min-width: 0; display: flex; gap: 8px; background: #000; overflow: hidden; position: relative; }
+#app[data-page="11"] #globe-wrap, #app[data-page="12"] #globe-wrap { display: none; }
+#app[data-page="12"] #panel { width: 100%; border-left: none; }
+#board-left { flex: 1; min-width: 0; padding-top: 14px; overflow: hidden; position: relative; }
+#board-map { display: block; image-rendering: pixelated; cursor: crosshair; }
+#board pre { white-space: pre; overflow: hidden; color: var(--lgrey); }
+#board b { color: var(--white); }
+#board-bases { width: 200px; flex: none; border-left: 1px solid var(--dgrey); padding-left: 7px; }
+#board-con { border-top: 1px solid var(--dgrey); }
+#board .CLS, #board-con .c1, #board-con .c2 { color: var(--lred); }
+#board .FCS, #board-con .c3, #board-con .c4 { color: var(--yellow); }
+#board-zoom { position: absolute; left: 0; top: 14px; background: #000; }
+#board-alert { position: absolute; left: 0; right: 0; top: 0; height: 14px; overflow: hidden; background: #000; color: var(--yellow); white-space: nowrap; display: flex; justify-content: space-between; gap: 8px; }
+#board-alert.alarm { color: var(--lred); }
+#board-alert.alarm span { animation: board-flash 1s steps(1) infinite; }
+@keyframes board-flash { 50% { background: var(--lred); color: #000; text-shadow: none; } }
+body.reduce-motion #board-alert.alarm span { animation: none; background: var(--lred); color: #000; }
+#traffic .msg { margin: 0 0 14px; padding-top: 7px; border-top: 1px dashed var(--dgrey); }
+#traffic pre { white-space: pre-wrap; color: var(--lgrey); }
+#traffic .msg.O pre::first-line { color: var(--white); }
+#traffic .wait { color: var(--yellow); }
+#auth { position: absolute; inset: 0; z-index: 90; background: #000; color: var(--lgrey); padding: 14px 16px; overflow: auto; }
+#auth pre { white-space: pre-wrap; } #auth div { white-space: pre; } #auth b { color: var(--white); } #auth .warn { color: var(--yellow); }
+#auth input { width: 6ch; background: #000; color: var(--white); border: none; border-bottom: 1px solid var(--lgrey); outline: none; text-transform: uppercase; padding: 0; height: 15px; }
+#auth input:disabled { opacity: 1; border-color: transparent; }
+@media (max-width: 639px) { #board { flex-direction: column; } #board-left { flex: none; } #board-bases { width: auto; flex: 1; border-left: none; padding: 0; } }

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createCRT } from '../crt.js';
+import { COLOR } from '../theme.js';
 import { initScreen, setMonitor, keepCP437, whenScaled, scale } from '../ui.js';
 import { toWire, TYPES, buildAircraft, buildPerson, buildElf, buildReindeer, buildSleigh, buildGlider, measure, setBoom, dims, setUV, setIR, setTilt, setSkis, setRescue, setReceptacle, setFlex } from './models.js';
 import { tasFromMach } from '../atmos.js';
@@ -77,7 +78,7 @@ function applyUrlRealism() {
 function initScene() {
   const canvas = $('view');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
-  crt = createCRT(renderer);
+  crt = createCRT(renderer, { grey: !COLOR });
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(35, 1, 0.5, 5000);
   controls = new OrbitControls(camera, canvas);
@@ -106,7 +107,7 @@ function buildApron() {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), new THREE.MeshBasicMaterial({ color: 0x000000, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
   ground.rotation.x = -Math.PI / 2;
   apron.add(ground);
-  const grid = new THREE.GridHelper(1000, 100, 0x00aa00, 0x00aa00); // 10 m squares, EGA green
+  const grid = new THREE.GridHelper(1000, 100, COLOR ? 0x00aa00 : 0x555555, COLOR ? 0x00aa00 : 0x555555); // 10 m squares
   grid.position.y = 0.05;
   apron.add(grid);
   // parked wingtip to wingtip, biggest span first, 8 m apart, noses towards +x
@@ -127,7 +128,7 @@ function buildApron() {
   const p = toWire(buildPerson(sc), { threshold: 40 }); p.position.copy(nose).add(new THREE.Vector3(0, 0, 1.5)); apron.add(p);
   const e = toWire(buildElf(sc), { threshold: 40 }); e.position.copy(nose).add(new THREE.Vector3(0, 0, 0.3)); apron.add(e);
   const r = toWire(buildReindeer(sc, true), { threshold: 40 }); r.position.copy(nose).add(new THREE.Vector3(0.5, 0, -1.8)); r.rotation.y = Math.PI / 2; apron.add(r);
-  labels.push({ obj: p, h: 3.2, text: `PERSON ${sc.viewer.person_height_m.value} M · ELF · RUDOLPH`, type: 'scale', small: true });
+  labels.push({ obj: p, h: 3.2, text: `PERSON ${sc.viewer.person_height_m.value} M · ELF · REINDEER`, type: 'scale', small: true });
   // shoebox gliders laid out by the SR-72S sack bay, wings unfolded
   for (let i = 0; i < 4; i++) { const gl = toWire(buildGlider(true)); gl.position.set(-4.5 - i * 1.0, 0, sr.position.z + 5 + (i % 2) * 1.8); apron.add(gl); }
   // the original sleigh and its nine reindeer, parked in front of the line
@@ -203,7 +204,7 @@ function refuelInfo() {
 function setNVG(on) {
   crt.set({ nvg: on }); // a monochrome green screen
   for (const g of [kc, srj, ...Object.values(models)]) setIR(g, on);
-  scene.background = new THREE.Color(on ? 0x000000 : mode === 'refuel' ? 0x0000aa : 0x000000);
+  scene.background = new THREE.Color(0x000000);
 }
 
 function setMode(m) {
@@ -217,7 +218,7 @@ function setMode(m) {
   $('labels').hidden = m !== 'apron';
   $('scale-note').hidden = m !== 'apron';
   if (m === 'apron') { apronCamera(); scene.background = new THREE.Color(0x000000); scene.fog = null; $('nvg').checked = false; setNVG(false); }
-  else { refuelCamera(); scene.background = new THREE.Color(0x0000aa); scene.fog = null; refuelInfo(); }
+  else { refuelCamera(); scene.background = new THREE.Color(COLOR ? 0x0000aa : 0x000000); scene.fog = null; refuelInfo(); }
 }
 
 // ------------------------------------------------------------------------ cards

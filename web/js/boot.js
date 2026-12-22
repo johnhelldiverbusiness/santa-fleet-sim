@@ -21,8 +21,8 @@ const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', '
 const facts = {}; // counts found while loading, kept for a replay
 let opDate = '';
 
-// one log line: label, dots, size, result, in 72 columns
-export const logLine = (label, size, result) => `${`${label} `.padEnd(42, '.')} ${(size ? `${n(size)} BYTES` : '').padStart(16)}  ${result}`;
+// one log line: label, dots, size, result; with the time stamp and margins it fits 80 columns
+export const logLine = (label, size, result) => `${`${label} `.padEnd(36, '.')} ${(size ? `${n(size)} BYTES` : '').padStart(16)}  ${result}`;
 
 export function startBoot({ mode = null, replay = false } = {}) {
   const el = $('boot'), pre = $('boot-text'), box = $('boot-box'), done = {}, failed = {};

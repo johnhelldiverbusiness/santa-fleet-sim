@@ -91,6 +91,6 @@ describe('small things', () => {
     const bad = scenario(); bad.orders.value = [{ type: 'close', base: 'NPHQ', hours: 3, t: 5 }, { type: 'close', base: 'NPHQ' }, null, { type: 'recall', sector: 2, t: 9 }];
     expect(upgradeScenario(base, bad).orders.value.length).toBe(2);
   });
-  it('start-up log lines line up and fit in 80 columns with their time stamp', () => { const a = logLine('LOAD  SCENARIO', 57713, 'COMPLETE'), b = logLine('RUN   NIGHT PLAN', 0, 'COMPLETE'); expect(a.indexOf('COMPLETE')).toBe(b.indexOf('COMPLETE')); expect(a.length + 11).toBeLessThanOrEqual(80); expect(a).toContain('57,713 BYTES'); });
+  it('start-up log lines line up and fit in 80 columns with their time stamp', () => { const a = logLine('LOAD  SCENARIO', 57713, 'COMPLETE'), b = logLine('RUN   NIGHT PLAN', 0, 'COMPLETE'); expect(a.indexOf('COMPLETE')).toBe(b.indexOf('COMPLETE')); expect(a.length + 11 + 4).toBeLessThanOrEqual(80); expect(a).toContain('57,713 BYTES'); });
   it('the page loads nothing from other sites', () => { for (const f of ['index.html', 'viewer.html', 'css/ega.css']) expect(read(f).toString()).not.toMatch(/(src|href|url|from|:)\s*[=(:]?\s*["']https?:/); });
 });

@@ -48,7 +48,7 @@ const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 export const COLORS = {
   deliver: hex('#ffffff'), quiet: hex('#aaaaaa'), refuel: hex('#55ffff'), transit: hex('#5555ff'), spare: hex('#ff55ff'),
   tanker: hex('#55ff55'), base: hex('#ffffff'), hq: hex('#ffff55'), track: hex('#00aa00'), trackOn: hex('#55ff55'),
-  trackBad: hex('#aa5500'), reindeer: hex('#ffff55'),
+  trackBad: hex('#aa5500'), trackCare: hex('#ffff55'), reindeer: hex('#ffff55'),
 };
 
 export function createFleetLayer(globe, routes, R, sc) {
@@ -98,7 +98,7 @@ export function createFleetLayer(globe, routes, R, sc) {
       } else {
         const c = cycOf(sg.m), r = reqs.find((q) => q.kind === 'route' && Math.abs(q.t - (sg.t0 + (c.descent_s + c.join_s) / 60)) < 0.01);
         const tr = r ? tracks[r.track] : null;
-        push({ t0: sg.t0, t1: sg.t1, phase: 'refuel', label: `refuelling at track ${tr ? tr.name : '?'}`, s, req: r,
+        push({ t0: sg.t0, t1: sg.t1, phase: 'refuel', label: `refueling at track ${tr ? tr.name : '?'}`, s, req: r,
           pos: excursion(pathPoint(routes, g, sg.x), tr ? tr.xyz : pathPoint(routes, g, sg.x), sg.m, sg.ct) });
       }
     }
@@ -112,7 +112,7 @@ export function createFleetLayer(globe, routes, R, sc) {
     if (s.post) {
       const r = reqs.find((q) => q.kind === 'post');
       const tr = r ? tracks[r.track] : null;
-      push({ t0: t, t1: s.t_back, phase: 'refuel', label: 'refuelling to get home', s, req: r, pos: excursion(p1, tr ? tr.xyz : p1, 0) });
+      push({ t0: t, t1: s.t_back, phase: 'refuel', label: 'refueling to get home', s, req: r, pos: excursion(p1, tr ? tr.xyz : p1, 0) });
       t = s.t_back;
     }
     if (s.divert) { // the base closed: part of the way there, then on to the nearest open one
@@ -379,7 +379,7 @@ export function createFleetLayer(globe, routes, R, sc) {
       lastTrackKey = key;
       tracks.forEach((tr, i) => {
         const on = onTrack.has(i), bad = tr.storm || tr.turbulence;
-        const c = bad ? COLORS.trackBad.map((x) => x * (on ? 1 : 0.5)) : on ? COLORS.trackOn : COLORS.track.map((x) => x * 0.45);
+        const c = bad ? (on ? COLORS.trackCare : COLORS.trackBad) : on ? COLORS.trackOn : COLORS.track;
         for (let q = i * RT_N * 2; q < (i + 1) * RT_N * 2; q++) rtCol.set(c, q * 3);
       });
       rtGeo.attributes.color.needsUpdate = true;

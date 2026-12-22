@@ -182,7 +182,7 @@ function sr72s(d, num = '101') {
   G.add(box(0.2, 0.55, 2.8, M.cavity(), -16.35, y - 0.95, 0)); // flattened combined exhaust
   // tandem crew of two: small flush windows only
   for (const xw of [9.8, 8.3]) for (const sg of [1, -1]) { const w = box(0.9, 0.05, 0.32, M.glass(), xw, y + 0.82, 0.32 * sg); w.rotation.x = 0.35 * sg; G.add(w); }
-  // refuelling receptacle on top, with a sliding cover
+  // refueling receptacle on top, with a sliding cover
   G.add(box(0.9, 0.06, 0.55, M.cavity(), 5.2, y + 0.93, 0));
   const cover = box(1.0, 0.06, 0.6, M.black(), 5.2, y + 0.97, 0); cover.name = 'receptacleCover'; G.add(cover);
   const rec = new THREE.Object3D(); rec.name = 'receptacle'; rec.position.set(5.2, y + 1.0, 0); G.add(rec);
@@ -423,7 +423,7 @@ function hh28(d, rotorD) {
   }
   G.add(plate(mirror([[-6.6, 0], [-6.6, 2.7], [-8.3, 2.7], [-8.3, 0]]), 0.2, m, y + 1.9));
   for (const sg of [1, -1]) G.add(fin([[-6.8, 0], [-8.4, 0], [-8.7, 2.2], [-7.5, 2.2]], 0.15, m, { y: y + 2.0, z: 2.7 * sg, cant: -0.2 * sg }));
-  G.add(strut([5, y + 1.7, 0.9], [9.0, y + 1.5, 0.9], 0.08, M.dark())); // refuelling probe
+  G.add(strut([5, y + 1.7, 0.9], [9.0, y + 1.5, 0.9], 0.08, M.dark())); // refueling probe
   G.add(box(1.8, 1.7, 0.05, M.dark(), 2.0, y + 1.25, 1.27)); // side door; rescue hoist above it
   G.add(strut([2.0, y + 2.4, 1.2], [2.0, y + 2.4, 1.9], 0.07, M.grey())); G.add(box(0.5, 0.4, 0.4, M.grey(), 2.0, y + 2.4, 1.95));
   G.add(ellipsoid(0.35, 0.35, 0.35, M.dark(), 6.6, y + 0.25, 0)); // IR sensor ball under the nose

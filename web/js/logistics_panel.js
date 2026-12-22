@@ -1,3 +1,4 @@
+import { CH, legend, pixelate, placeTip } from './ui.js';
 // Stage 7 panel: logistics for the simulated night, and the Monte Carlo of things going wrong.
 // renderLogistics(ctx) and renderMonteCarlo(ctx, mc) fill the sections in index.html; logisticsChecks / logisticsHandChecks
 // feed the shared check lists. ctx = { E, sc, $, fmtBig, lineChart, val }.
@@ -24,8 +25,8 @@ export function renderLogistics(ctx) {
   ].map(([l, v, s]) => `<div class="tile"><div class="tile-label">${l}</div><div class="tile-value">${v}</div><div class="tile-sub">${s}</div></div>`).join('');
 
   // ---- supply chain
-  $('l-supply').innerHTML = `<p class="hint">Fuel comes from ${S.production_sites.length} hidden coastal production sites (placed by the optimiser to serve the bases' needs: ${S.production_sites.map((p) => p.name).join(', ')}). Ships of ${fmtBig(ctx.val(sc, 'logistics.supply.ship_capacity_t'))} t at ${ctx.val(sc, 'logistics.supply.ship_speed_kmh')} km/h (${(ctx.val(sc, 'logistics.supply.ship_speed_kmh') / 1.852).toFixed(0)} kn) carry it to the port nearest each base over ${ctx.val(sc, 'logistics.supply.fuel_window_days')} days: ${S.ship_trips} voyages, ${fmtBig(S.ship_days)} ship-days, so ${S.ships} ships. Bases more than ${ctx.val(sc, 'logistics.supply.inland_by_air_km')} km inland get theirs by C-26 from the port (${fmtBig(S.inland_trips)} trips), and ${fmtBig(S.kit_tonnes)} t of kit and elves fly from North Pole HQ (${fmtBig(S.kit_trips)} trips). Special fuel and jet fuel are stored and tracked separately.</p>
-    <p class="hint">Tonight, a base short of fuel calls a C-26 top-up from its port: ${S.night_resupply} top-up flights${S.night_resupply ? ', each landing 30 min before the draw that needs it' : ''}. This refines Stage 6's C-26 sizing, which flew every tonne from HQ.</p>
+  $('l-supply').innerHTML = `<p class="hint">Fuel comes from ${S.production_sites.length} hidden coastal production sites (placed by the optimizer to serve the bases' needs: ${S.production_sites.map((p) => p.name).join(', ')}). Ships of ${fmtBig(ctx.val(sc, 'logistics.supply.ship_capacity_t'))} t at ${ctx.val(sc, 'logistics.supply.ship_speed_kmh')} km/h (${(ctx.val(sc, 'logistics.supply.ship_speed_kmh') / 1.852).toFixed(0)} kn) carry it to the port nearest each base over ${ctx.val(sc, 'logistics.supply.fuel_window_days')} days: ${S.ship_trips} voyages, ${fmtBig(S.ship_days)} ship-days, so ${S.ships} ships. Bases more than ${ctx.val(sc, 'logistics.supply.inland_by_air_km')} km inland get theirs by C-26 from the port (${fmtBig(S.inland_trips)} trips), and ${fmtBig(S.kit_tonnes)} t of kit and elves fly from North Pole HQ (${fmtBig(S.kit_trips)} trips). Special fuel and jet fuel are stored and tracked separately.</p>
+    <p class="hint">Tonight, a base short of fuel calls a C-26 top-up from its port: ${S.night_resupply} top-up flights${S.night_resupply ? ', each landing 30 min before the draw that needs it' : ''}. The C-26 fleet is sized for these legs, not for flying every tonne from HQ.</p>
     <p class="hint">Support aircraft need ${S.support_kc25_contacts} KC-25 contacts (E-25 sorties past ${ctx.val(sc, 'support.e25.unrefuelled_h')} h, far HH-28 orbits). They are scattered over the globe, so each gets its own KC-25 (a ${S.support_sortie_h.toFixed(1)} h sortie): ${S.support_tankers} more tankers, ${E.totals.tankers + S.support_tankers} scheduled in all. If one tanker could reach several in turn it would be as few as ${S.support_tankers_min}.</p>`;
 
   // ---- bases table
@@ -47,7 +48,7 @@ export function renderLogistics(ctx) {
     sel.addEventListener('change', () => { fuelBase = Number(sel.value); renderBaseCharts(ctx); });
   }
   if (fuelBase == null || fuelBase >= L.bases.length) fuelBase = 0;
-  sel.value = String(fuelBase);
+  sel.value = String(fuelBase); sel.dispatchEvent(new Event('refresh'));
   renderBaseCharts(ctx);
 
   // ---- people
@@ -81,20 +82,20 @@ function renderBaseCharts(ctx) {
   const stockAt = (pts) => ts.map((t) => { let s = pts[0][1]; for (const [tp, v] of pts) { if (tp <= t) s = v; else break; } return s / 1000; });
   const sp = b.fuel_points.special, jt = b.fuel_points.jet;
   lineChart('l-fuel-chart', 'l-fuel-table', ts, [
-    { name: 'Special fuel (t)', values: stockAt(sp), color: 'var(--series-1)' },
-    { name: 'Jet fuel (t)', values: stockAt(jt), color: '#00a888' },
-    { name: 'Special fuel reserve (t)', values: ts.map(() => b.fuel.special.reserve_kg / 1000), color: 'var(--text-secondary)', dash: true },
+    { name: 'Special fuel (t)', values: stockAt(sp), ...CH.a },
+    { name: 'Jet fuel (t)', values: stockAt(jt), ...CH.c },
+    { name: 'Special fuel reserve (t)', values: ts.map(() => b.fuel.special.reserve_kg / 1000), ...CH.ref },
   ], { step: true });
   lineChart('l-park-chart', 'l-park-table', ts, [
-    { name: 'Aircraft parked', values: b.parked_series, color: 'var(--accent)' },
-    { name: 'Service bays open', values: b.open_bays, color: 'var(--series-1)' },
+    { name: 'Aircraft parked', values: b.parked_series, ...CH.b },
+    { name: 'Service bays open', values: b.open_bays, ...CH.a },
   ], { step: true });
   $('l-base-note').textContent = `${b.name}: needs ${n0(b.fuel.special.need_kg / 1000)} t special fuel and ${n0(b.fuel.jet.need_kg / 1000)} t jet fuel tonight; starts with ${n0(b.fuel.special.start_kg / 1000)} t and ${n0(b.fuel.jet.start_kg / 1000)} t; ${b.fuel.special.deliveries + b.fuel.jet.deliveries} C-26 top-ups. Port ${n0(b.port_km)} km away, ${n0(b.sea_km)} km by sea from its production site.`;
 }
 
 function renderTimeline(ctx) {
   const { E, $ } = ctx, T = E.logistics.timeline, days = T.days;
-  const W = 380, H = 150, padL = 30, padR = 16, padT = 8, padB = 22;
+  const W = 360, H = 150, padL = 36, padR = 8, padT = 8, padB = 22;
   const yMax = niceMax(Math.max(...days.map((d) => d.c26)));
   const nT = yMax % 5 === 0 && yMax >= 5 ? 5 : 4;
   const bw = (W - padL - padR) / days.length;
@@ -102,17 +103,17 @@ function renderTimeline(ctx) {
   let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><g class="grid">`;
   for (let k = 0; k <= nT; k++) svg += `<line x1="${padL}" x2="${W - padR}" y1="${y((yMax * k) / nT)}" y2="${y((yMax * k) / nT)}"/>`;
   svg += '</g><g class="axis">';
-  for (let k = 0; k <= nT; k++) svg += `<text x="${padL - 4}" y="${y((yMax * k) / nT) + 3}" text-anchor="end">${+((yMax * k) / nT).toFixed(1)}</text>`;
-  days.forEach((d, i) => { if (d.day % 7 === 0 && i < days.length - 2) svg += `<text x="${x(i) + bw / 2}" y="${H - 6}" text-anchor="middle">${dayLabel(d.day)}</text>`; });
+  for (let k = 0; k <= nT; k++) svg += `<text x="${padL - 4}" y="${y((yMax * k) / nT) + 5}" text-anchor="end">${+((yMax * k) / nT).toFixed(1)}</text>`;
+  days.forEach((d, i) => { if (d.day % 14 === 0 && i > 1 && i < days.length - 2) svg += `<text x="${x(i) + bw / 2}" y="${H - 6}" text-anchor="middle">${dayLabel(d.day)}</text>`; });
   svg += '</g>';
   days.forEach((d, i) => {
     if (d.c26 <= 0) return;
     const h = y(0) - y(d.c26);
-    svg += `<rect class="bar" data-i="${i}" x="${x(i) + 1}" y="${y(d.c26)}" width="${Math.max(1, bw - 2)}" height="${h}" rx="${Math.min(2, (bw - 2) / 2)}" fill="${d.day === 0 ? 'var(--accent)' : 'var(--series-1)'}"/>`;
+    svg += `<rect class="bar" data-i="${i}" x="${x(i) + 1}" y="${y(d.c26)}" width="${Math.max(1, bw - 2)}" height="${h}" rx="${Math.min(2, (bw - 2) / 2)}" fill="${d.day === 0 ? 'var(--yellow)' : 'var(--lcyan)'}"/>`;
   });
   svg += `<rect class="hit" x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent"/></svg>`;
   const el = $('l-timeline');
-  el.innerHTML = svg;
+  el.innerHTML = svg; pixelate(el);
   const tip = $('tooltip'), svgEl = el.querySelector('svg');
   el.querySelector('.hit').addEventListener('mousemove', (ev) => {
     const r = svgEl.getBoundingClientRect();
@@ -120,11 +121,11 @@ function renderTimeline(ctx) {
     const d = days[i];
     tip.hidden = false;
     tip.innerHTML = `<b>${dayLabel(d.day)}</b>${d.events.length ? ` · ${d.events.join(', ')}` : ''}<br>C-26 flights: ${d.c26.toFixed(0)}<br>Ships arriving: ${d.ships.toFixed(1)}<br>Fuel landed: ${n0(d.fuel_t)} t${d.tinsel ? `<br>Tinsel relays launched/recovered: ${n0(d.tinsel)}` : ''}${d.ferries ? `<br>Aircraft flying home: ${n0(d.ferries)}` : ''}`;
-    tip.style.left = `${ev.clientX + 12}px`; tip.style.top = `${ev.clientY + 12}px`;
+    placeTip(tip, ev);
   });
   el.querySelector('.hit').addEventListener('mouseleave', () => { tip.hidden = true; });
   const bc = T.busiest_c26, bs = T.busiest_ships;
-  $('l-timeline-note').textContent = `Busiest C-26 day: ${dayLabel(bc.day)}, ${bc.c26.toFixed(0)} flights (base setup). Busiest fuel shipping: ${dayLabel(bs.day)} onwards, ${bs.ships.toFixed(1)} ship arrivals and ${n0(bs.fuel_t)} t a day. Christmas Eve (orange) has the night's C-26 top-ups.`;
+  $('l-timeline-note').textContent = `Busiest C-26 day: ${dayLabel(bc.day)}, ${bc.c26.toFixed(0)} flights (base setup). Busiest fuel shipping: ${dayLabel(bs.day)} onwards, ${bs.ships.toFixed(1)} ship arrivals and ${n0(bs.fuel_t)} t a day. Christmas Eve (yellow) has the night's C-26 top-ups.`;
   $('l-timeline-table').innerHTML = `<table><thead><tr><th>Day</th><th>C-26 flights</th><th>Ships</th><th>Fuel t</th><th>Events</th></tr></thead><tbody>${days
     .map((d) => `<tr><td>${dayLabel(d.day)}</td><td>${d.c26.toFixed(0)}</td><td>${d.ships.toFixed(1)}</td><td>${n0(d.fuel_t)}</td><td style="text-align:left">${d.events.join(', ')}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -146,27 +147,28 @@ export function renderMonteCarlo(ctx, mc) {
     ['Chance of a perfect night', pct(mc.p_perfect), `${mc.perfect} of ${mc.runs} nights with every home on time · 95% CI ${pct(mc.ci[0])}–${pct(mc.ci[1])}`],
     ['Spares for 99.9%', need ? `${need.spare_jets} + ${need.spare_tankers}` : 'not reached', need ? `SR-72S + KC-25 spares (${pct(need.share, 0)} of the fleet) · ${s.runs.toLocaleString('en-US')} nights each${needC ? `; ${pct(needC.share, 0)} to be 95% sure` : ''}` : `best ${pct(s.best.p_perfect)} at ${pct(s.best.share, 0)}`],
     ['Homes late, average night', fmtBig(mc.late_mean), `worst of ${mc.runs}: ${fmtBig(mc.late_max)} · 99th percentile ${fmtBig(mc.late_p99)}`],
-    ['Spares held tonight', `${mc.held.spare_jets} + ${mc.held.spare_tankers}`, `SR-72S + KC-25 (layer 9 share ${pct(mc.held.spare_jets / mc.held.jets, 0)})`],
+    ['Spares held tonight', `${mc.held.spare_jets} + ${mc.held.spare_tankers}`, `SR-72S + KC-25 (${pct(mc.held.spare_jets / mc.held.jets, 0)})`],
   ].map(([l, v, sub]) => `<div class="tile"><div class="tile-label">${l}</div><div class="tile-value">${v}</div><div class="tile-sub">${sub}</div></div>`).join('');
 
   // curve: chance of a perfect night vs spare share
-  const W = 380, H = 150, padL = 40, padR = 18, padT = 10, padB = 24;
+  const W = 360, H = 150, padL = 44, padR = 20, padT = 10, padB = 24;
   const xs = s.curve.map((c) => c.share), xMax = Math.max(...xs);
   const x = (v) => padL + (v / xMax) * (W - padL - padR), y = (p) => padT + (1 - p) * (H - padT - padB);
   let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><g class="grid">`;
   for (const p of [0, 0.25, 0.5, 0.75, 1]) svg += `<line x1="${padL}" x2="${W - padR}" y1="${y(p)}" y2="${y(p)}"/>`;
   svg += '</g><g class="axis">';
-  for (const p of [0, 0.25, 0.5, 0.75, 1]) svg += `<text x="${padL - 4}" y="${y(p) + 3}" text-anchor="end">${p * 100}%</text>`;
+  for (const p of [0, 0.25, 0.5, 0.75, 1]) svg += `<text x="${padL - 4}" y="${y(p) + 5}" text-anchor="end">${p * 100}%</text>`;
   for (const v of [0, 0.1, 0.2, 0.3, 0.4]) if (v <= xMax) svg += `<text x="${x(v)}" y="${H - 8}" text-anchor="middle">${v * 100}%</text>`;
   svg += `<text x="${W - padR}" y="${H - 8}" text-anchor="end" class="muted"></text></g>`;
-  svg += `<line x1="${padL}" x2="${W - padR}" y1="${y(s.target)}" y2="${y(s.target)}" stroke="var(--text-secondary)" stroke-dasharray="4 3"/>`;
-  svg += `<path d="${s.curve.map((c, i) => `${i ? 'L' : 'M'}${x(c.share)},${y(c.p_perfect)}`).join('')}" fill="none" stroke="var(--series-1)" stroke-width="2"/>`;
-  s.curve.forEach((c, i) => { svg += `<circle data-i="${i}" cx="${x(c.share)}" cy="${y(c.p_perfect)}" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`; });
+  svg += `<line x1="${padL}" x2="${W - padR}" y1="${y(s.target)}" y2="${y(s.target)}" stroke="${CH.ref.color}" stroke-width="1" stroke-dasharray="${CH.ref.dash}"/>`;
+  svg += `<path d="${s.curve.map((c, i) => `${i ? 'L' : 'M'}${x(c.share)},${y(c.p_perfect)}`).join('')}" fill="none" stroke="${CH.a.color}" stroke-width="2"/>`;
+  s.curve.forEach((c, i) => { svg += `<rect x="${x(c.share) - 2}" y="${y(c.p_perfect) - 2}" width="5" height="5" fill="${CH.a.color}"/>`; });
   const held = mc.held.spare_jets / mc.held.jets;
-  svg += `<line x1="${x(held)}" x2="${x(held)}" y1="${padT}" y2="${H - padB}" stroke="var(--accent)" stroke-width="1.5"/>`;
+  svg += `<line x1="${x(held)}" x2="${x(held)}" y1="${padT}" y2="${H - padB}" stroke="${CH.b.color}" stroke-dasharray="${CH.b.dash}"/>`;
+  legend('mc-curve', [{ name: 'Perfect nights', ...CH.a }, { name: '99.9% target', ...CH.ref }, { name: 'Spares held', ...CH.b }]);
   svg += `<rect class="hit" x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent"/></svg>`;
   const el = $('mc-curve');
-  el.innerHTML = svg;
+  el.innerHTML = svg; pixelate(el);
   const tip = $('tooltip'), svgEl = el.querySelector('svg');
   el.querySelector('.hit').addEventListener('mousemove', (ev) => {
     const r = svgEl.getBoundingClientRect();
@@ -174,7 +176,7 @@ export function renderMonteCarlo(ctx, mc) {
     const c = s.curve.reduce((a, b) => (Math.abs(b.share - v) < Math.abs(a.share - v) ? b : a));
     tip.hidden = false;
     tip.innerHTML = `<b>${pct(c.share, 0)} spares</b>: ${c.spare_jets} SR-72S + ${c.spare_tankers} KC-25<br>Perfect nights: ${pct(c.p_perfect)} (95% CI ${pct(c.ci[0])}–${pct(c.ci[1])})<br>Homes late, average: ${fmtBig(c.late_mean)}`;
-    tip.style.left = `${ev.clientX + 12}px`; tip.style.top = `${ev.clientY + 12}px`;
+    placeTip(tip, ev);
   });
   el.querySelector('.hit').addEventListener('mouseleave', () => { tip.hidden = true; });
   $('mc-curve-table').innerHTML = `<table><thead><tr><th>Spare share</th><th>SR-72S</th><th>KC-25</th><th>Perfect nights</th><th>95% CI</th><th>Homes late (avg)</th></tr></thead><tbody>${s.curve

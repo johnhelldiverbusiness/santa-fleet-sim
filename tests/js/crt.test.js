@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { createCRT, EGA } from '../../web/js/crt.js';
+import { createCRT, EGA, MAP_PALETTE } from '../../web/js/crt.js';
+import { gridSize, gridScale, cp437, linePixels, pathPoints } from '../../web/js/ui.js';
 
-const fakeRenderer = { getSize: (v) => v.set(1600, 900), getPixelRatio: () => 1 };
 describe('the 1980s display', () => {
   it('uses exactly the 16 IBM EGA colours (levels 00, 55, AA, FF only)', () => {
     const c = Object.values(EGA);
@@ -10,20 +10,28 @@ describe('the 1980s display', () => {
     for (const h of c) for (const i of [1, 3, 5]) expect(['00', '55', 'aa', 'ff']).toContain(h.slice(i, i + 2));
     expect(EGA.brown).toBe('#aa5500'); // the EGA brown (not dark yellow)
   });
-  it('the framebuffer is 350 lines with 640 columns per 4:3 of width (hand check: 1600 x 900 window -> 853 x 350)', () => {
-    const crt = createCRT(fakeRenderer);
-    crt.size();
-    expect(crt.lines).toBe(350);
-    expect(Math.round(640 * (1600 / 900) / (4 / 3))).toBe(853);
+  it('the map palette is 16 of the 64 colours an EGA card can make, with dark green for land at night', () => {
+    expect(new Set(MAP_PALETTE).size).toBe(16);
+    for (const h of MAP_PALETTE) for (const i of [1, 3, 5]) expect(['00', '55', 'aa', 'ff']).toContain(h.slice(i, i + 2));
+    expect(MAP_PALETTE).toContain('#005500'); expect(MAP_PALETTE).not.toContain('#aa00aa');
   });
-  it('the tube curvature maps back exactly: picking and labels land where the curved picture shows them', () => {
-    const crt = createCRT(fakeRenderer);
-    for (const [x, y] of [[0.5, 0.5], [0.1, 0.2], [0.9, 0.85], [0.03, 0.97]]) {
-      const [sx, sy] = crt.toScreen(x, y), [bx, by] = crt.toScene(sx, sy);
-      expect(bx).toBeCloseTo(x, 4); expect(by).toBeCloseTo(y, 4);
-    }
-    expect(crt.toScene(0.5, 0.5)).toEqual([0.5, 0.5]); // the centre does not move
-    crt.set({ crt: 0 });
-    expect(crt.toScene(0.2, 0.3)).toEqual([0.2, 0.3]); // tube effects off: no curvature
+  it('the picture has one pixel per page pixel, drawn at a whole number of device pixels', () => {
+    let set = null; const crt = createCRT({ setPixelRatio() {}, setSize: (w, h) => { set = [w, h]; } });
+    crt.resize(800, 387, 4);
+    expect(crt.size).toEqual([800, 387]); expect(set).toEqual([3200, 1548]);
+  });
+});
+
+describe('the character grid', () => {
+  it('always leaves at least 80 x 25 characters on a computer screen, at a whole scale (hand check: 1600 x 913 -> 2x, 100 x 32)', () => {
+    for (const [w, h] of [[1280, 720], [1440, 789], [1600, 913], [1920, 1080], [2560, 1300], [3840, 2160]]) { const g = gridSize(w, h); expect(g.cols).toBeGreaterThanOrEqual(80); expect(g.rows).toBeGreaterThanOrEqual(25); expect(Number.isInteger(g.scale)).toBe(true); }
+    expect(gridSize(1600, 913)).toEqual({ scale: 2, cols: 100, rows: 32 }); expect(gridScale(390, 844)).toBe(1);
+  });
+  it('writes modern characters the way code page 437 can', () => { expect(cp437('Mach 0.8 × 7 — “ok” … −3 ≠ 4')).toBe('Mach 0.8 x 7 - "ok" ... -3 <> 4'); });
+  it('chart lines are single pixels with no gaps', () => {
+    const p = []; linePixels(0, 0, 10, 4, (x, y) => p.push([x, y]));
+    expect(p.length).toBe(11); expect(p.at(-1)).toEqual([10, 4]);
+    for (let i = 1; i < p.length; i++) expect(Math.max(Math.abs(p[i][0] - p[i - 1][0]), Math.abs(p[i][1] - p[i - 1][1]))).toBe(1);
+    expect(pathPoints('M1,2L3.5,4H9V1')).toEqual([[1, 2], [3.5, 4], [9, 4], [9, 1]]);
   });
 });

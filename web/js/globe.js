@@ -2,7 +2,8 @@
 // homes heat map, country borders. Stage 3+ add aircraft to `globe.scene`.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createCRT, pointerToScene } from './crt.js';
+import { createCRT, MAP_PALETTE } from './crt.js';
+import { whenScaled, scale } from './ui.js';
 import { latLonToXYZ } from './geo.js';
 import { subsolarPoint } from './sun.js';
 import { hhmmToMin } from './timewindow.js';
@@ -19,49 +20,49 @@ void main() {
 const frag = /* glsl */ `
 uniform sampler2D dayMap, nightMap, heatMap, tzMap;
 uniform vec3 sunDir;
-uniform float utcMin, twilight, bandHalf, winStart, winEnd, lightsGain, heatOpacity;
+uniform float utcMin, twilight, bandHalf, winStart, winEnd;
 uniform float showLights, showBand, showWindow, showHeat;
 uniform vec2 texel;
 varying vec2 vUv;
 varying vec3 vPos;
 
-// 1980s map: flat colours only (the CRT pass snaps them to the EGA palette and dithers the in-betweens).
+// 1980s map: flat palette colours and fill patterns on the pixel grid, as a paint program of the time would fill them.
 // The photo textures are read as data only: a land/sea mask and where the city lights are.
-vec3 lin(vec3 c) { return c; } // colours are raw sRGB (crt.js turns colour management off)
 void main() {
   vec3 n = normalize(vPos);
-  float s = dot(n, sunDir);
-  float day = step(-twilight * 0.5, s);              // a hard terminator, as a period map would draw it
+  float day = step(-twilight * 0.5, dot(n, sunDir));  // a hard terminator
   vec3 tex = texture2D(dayMap, vUv).rgb;
   float land = step(0.0, (tex.r + tex.g) * 0.5 - tex.b * 0.85 + 0.015);
-  float ice = step(0.62, min(tex.r, min(tex.g, tex.b)));
-  vec3 seaDay = lin(vec3(0.0, 0.0, 0.667)), landDay = lin(vec3(0.0, 0.667, 0.0)), iceC = lin(vec3(0.667));
-  vec3 seaNight = vec3(0.0), landNight = lin(vec3(0.0, 0.333, 0.0));
-  vec3 col = mix(mix(seaNight, seaDay * 0.55, day), mix(landNight, landDay, day), land);
-  col = mix(col, iceC * mix(0.35, 1.0, day), ice * land);
-  float lights = step(0.32, dot(texture2D(nightMap, vUv).rgb, vec3(0.33))) * (1.0 - day) * showLights;
-  col = mix(col, lin(vec3(1.0, 1.0, 0.333)), lights);
+  float ice = step(0.62, min(tex.r, min(tex.g, tex.b))) * land;
+  vec2 p = floor(gl_FragCoord.xy);
+  vec3 col = mix(mix(vec3(0.0), vec3(0.0, 0.0, 0.6667), day), mix(vec3(0.0, 0.3333, 0.0), vec3(0.0, 0.6667, 0.0), day), land);
+  col = mix(col, vec3(mix(0.3333, 0.6667, day)), ice);
+
+  vec4 h = texture2D(heatMap, vUv);
+  if (showHeat > 0.5) col = h.a > 0.5 ? h.rgb : mix(vec3(0.0), vec3(0.3333), land * step(mod(p.x + p.y, 2.0), 0.5)); // levels on a grey map
 
   float off = texture2D(tzMap, vec2(vUv.x, 1.0 - vUv.y)).r;
   float lm = mod(utcMin + off, 1440.0);
   float inWin = winStart > winEnd ? float(lm >= winStart || lm < winEnd) : float(lm >= winStart && lm < winEnd);
-  col = mix(col, lin(vec3(0.0, 0.667, 0.667)), inWin * showWindow * 0.45);
+  float dots = step(mod(p.y, 3.0), 0.5) * step(mod(p.x + 2.0 * mod(floor(p.y / 3.0), 2.0), 4.0), 0.5);
+  col = mix(col, vec3(0.0, 0.6667, 0.6667), inWin * showWindow * dots);
 
-  float d = min(lm, 1440.0 - lm);
-  float band = step(d, bandHalf);
+  // a light is a spot brighter than its surroundings (a blurred copy); bright desert and ice are not
+  // and warm: snow is bluish in the photo
+  vec3 nt = texture2D(nightMap, vUv).rgb;
+  float lights = step(0.07, dot(nt - texture2D(nightMap, vUv, 5.0).rgb, vec3(0.33))) * step(0.03, nt.r - nt.b) * step(abs(n.y), 0.96) * (1.0 - day) * showLights * (1.0 - showHeat);
+  col = mix(col, vec3(1.0, 1.0, 0.3333), lights);
+
+  float band = step(min(lm, 1440.0 - lm), bandHalf);
   float edge = 0.0;
   for (int k = 0; k < 4; k++) {
     vec2 dir = k == 0 ? vec2(1.0, 0.0) : k == 1 ? vec2(-1.0, 0.0) : k == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0);
     vec2 uv2 = vec2(vUv.x, 1.0 - vUv.y) + dir * texel * 1.5;
-    float o2 = texture2D(tzMap, vec2(fract(uv2.x), clamp(uv2.y, 0.0, 1.0))).r;
-    float lm2 = mod(utcMin + o2, 1440.0);
+    float lm2 = mod(utcMin + texture2D(tzMap, vec2(fract(uv2.x), clamp(uv2.y, 0.0, 1.0))).r, 1440.0);
     edge = max(edge, band - step(min(lm2, 1440.0 - lm2), bandHalf));
   }
-  col = mix(col, lin(vec3(0.667, 0.333, 0.0)), band * 0.5 * showBand);   // brown fill, dithered
-  col = mix(col, lin(vec3(1.0, 1.0, 0.333)), edge * showBand);           // yellow outline on the zone borders
-
-  vec4 h = texture2D(heatMap, vUv);
-  col = mix(col, h.rgb, h.a * heatOpacity * showHeat);
+  col = mix(col, vec3(0.6667, 0.3333, 0.0), band * showBand * step(mod(p.x + p.y, 4.0), 0.5)); // brown hatching
+  col = mix(col, vec3(1.0, 1.0, 0.3333), edge * showBand);                                   // yellow outline on the zone borders
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -85,7 +86,6 @@ void main() {
 export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
   const g = sc.globe;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 200);
@@ -94,7 +94,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
   controls.enableDamping = true;
   controls.minDistance = 1.15;
   controls.maxDistance = 9;
-  controls.rotateSpeed = 0.45;
+  whenScaled((k) => { controls.rotateSpeed = 0.45 / k; }); // pointer moves arrive in screen pixels
   controls.zoomSpeed = 0.8;
 
   const loader = new THREE.TextureLoader();
@@ -117,7 +117,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
 
   const heatTex = new THREE.CanvasTexture(heatCanvas);
   heatTex.colorSpace = THREE.NoColorSpace;
-  heatTex.magFilter = THREE.NearestFilter;
+  heatTex.magFilter = heatTex.minFilter = THREE.NearestFilter; heatTex.generateMipmaps = false; // no blended levels
 
   const dw = sc.delivery_window;
   const uniforms = {
@@ -131,8 +131,6 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
     bandHalf: { value: g.midnight_band_half_width_min.value },
     winStart: { value: hhmmToMin(dw.local_start.value) },
     winEnd: { value: hhmmToMin(dw.local_end.value) },
-    lightsGain: { value: g.city_lights_gain.value },
-    heatOpacity: { value: g.heat_opacity.value },
     texel: { value: new THREE.Vector2(1 / n_cols, 1 / n_rows) },
     showLights: { value: 1 }, showBand: { value: 1 }, showWindow: { value: 1 }, showHeat: { value: 0 },
   };
@@ -158,7 +156,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
     }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0x9aa7bd, size: 0.12, sizeAttenuation: true })));
+    scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xaaaaaa, size: 0.12, sizeAttenuation: true })));
   }
 
   // aurora: a ring of green curtains around the north pole (about 67° N), drifting slowly
@@ -200,17 +198,17 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
   });
 
   // the 1980s display: EGA framebuffer + palette + CRT tube
-  const crt = createCRT(renderer);
+  const crt = createCRT(renderer, { palette: MAP_PALETTE });
   let auroraAnim = true;
   const resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    renderer.setSize(w, h, false);
+    crt.resize(w, h, scale * (window.devicePixelRatio || 1));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
   new ResizeObserver(resize).observe(canvas);
-  resize();
+  whenScaled(resize);
 
   // picking: a click (not a drag) on the Earth reports lat/lon
   const pickHandlers = [];
@@ -219,8 +217,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
   canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
   canvas.addEventListener('pointerup', (ev) => {
     if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
-    const [cx, cy] = pointerToScene(crt, canvas, ev.clientX, ev.clientY); // what the tube shows under the pointer
-    const e = { clientX: cx, clientY: cy };
+    const e = ev;
     const r = canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
     const hit = ray.intersectObject(earth)[0];
@@ -238,7 +235,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
     }
     controls.update();
     if (auroraAnim) aurora.time.value = now / 1000;
-    crt.render(scene, camera, now);
+    crt.render(scene, camera);
   })(performance.now());
 
   return {
@@ -255,9 +252,7 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
       uniforms[key].value = on ? 1 : 0;
     },
     heatUpdated() { heatTex.needsUpdate = true; },
-    setGlow(on) { crt.set({ glow: on ? 0.35 : 0 }); },
-    setCRT(on) { crt.set({ crt: on ? 1 : 0 }); },
-    setFlicker(on) { crt.set({ flicker: on ? 1 : 0 }); },
+    setGlow(on) { crt.set({ glow: on ? 0.3 : 0 }); },
     crt,
     setAuroraMotion(on) { auroraAnim = on; },
     onPick(f) { pickHandlers.push(f); },

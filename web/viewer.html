@@ -3,47 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Operation Silent Night — Aircraft viewer</title>
-<link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/viewer.css">
-<link rel="stylesheet" href="css/hud.css">
+<title>Operation Silent Night - Aircraft</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/ega.css">
 <script type="importmap">
-{ "imports": {
-  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
-} }
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/controls/OrbitControls.js": "./vendor/three/OrbitControls.js" } }
 </script>
 </head>
-<body class="viz-root">
-<div id="fx-scan" class="flicker" aria-hidden="true"></div>
+<body class="viewer">
 <div id="banner" role="banner">TOP SECRET <span class="sep">//</span> NORTH POLE EYES ONLY <span class="tail"><span class="sep">//</span> OPERATION SILENT NIGHT</span></div>
-<div id="app">
+<main id="app" data-page="2">
   <div id="view-wrap">
     <canvas id="view"></canvas>
     <div id="labels" aria-hidden="true"></div>
     <div id="modes" role="group" aria-label="View">
-      <button id="btn-apron" aria-pressed="true">All aircraft, true scale</button>
-      <button id="btn-refuel" aria-pressed="false">Refuelling view</button>
+      <button id="btn-apron" aria-pressed="true">Line-up</button>
+      <button id="btn-refuel" aria-pressed="false">Refueling view</button>
       <label id="nvg-wrap" hidden><input type="checkbox" id="nvg"> Night-vision goggles</label>
       <button id="btn-uv" aria-pressed="false" title="Show the candy-cane stripes, visible only in ultraviolet">UV goggles</button>
-      <button id="btn-tilt" aria-pressed="false" title="HH-28: tilt the nacelles to aeroplane mode">HH-28 cruise</button>
+      <button id="btn-tilt" aria-pressed="false" title="HH-28: tilt the nacelles to airplane mode">HH-28 cruise</button>
       <button id="btn-skis" aria-pressed="false" title="C-26S: swap the wheels for skis (ice runways)">C-26 skis</button>
       <button id="btn-rescue" aria-pressed="false" title="HH-28: hi-vis panels on, as during a rescue">Rescue</button>
-      <button id="btn-fx" aria-pressed="true" title="Scanlines and flicker">Scan</button>
+      <button id="btn-fx" aria-pressed="true" title="Scanlines, dot mask and flicker">CRT</button>
     </div>
     <div id="scale-note">Grid squares are 10 m (33 ft). Drag to orbit, scroll to zoom, click an aircraft for its card.</div>
     <div id="refuel-info" hidden></div>
-    <div id="loading">Loading…</div>
+    <div id="loading">Loading...</div>
   </div>
   <aside id="panel">
     <header>
       <div class="eyebrow">Fleet dossier · <a href="./">back to the night</a></div>
       <h1>The fleet</h1>
-      <p class="hint">Low-poly models at true scale, fitted to each type's length, span and height in <code>scenario.json</code> (<code>viewer.*</code>). Fleet sizes come from tonight's simulation. Hover a file to lift the redactions.</p>
+      <p class="hint">Wire-frame models at true scale, fitted to each type's length, span and height in <code>scenario.json</code> (<code>viewer.*</code>). Fleet sizes come from tonight's simulation. Hover a file to lift the redactions.</p>
     </header>
     <div id="cards"></div>
   </aside>
-</div>
+</main>
 <script type="module" src="js/viewer/viewer.js"></script>
 </body>
 </html>

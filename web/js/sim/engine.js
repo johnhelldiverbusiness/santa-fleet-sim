@@ -10,7 +10,7 @@ export const R_KM = 6371.0088;
 const LAYERS = ['present_release', 'sonic_boom', 'heat', 'crew', 'refuel', 'weather', 'airspace', 'spares', 'reindeer'];
 export const LAYER_NAMES = {
   present_release: 'Present release (glide lanes)', sonic_boom: 'Sonic booms', heat: 'Heat and cool-down',
-  crew: 'Crew duty limits', refuel: 'Refuelling and tankers', weather: 'Weather', airspace: 'Airspace',
+  crew: 'Crew duty limits', refuel: 'Refueling and tankers', weather: 'Weather', airspace: 'Airspace',
   spares: 'Spares and failures', reindeer: 'Reindeer (ceremonial)',
 };
 const v = (o) => o.value;
@@ -834,7 +834,7 @@ export function runNight(scIn, inputs, opts = {}) {
 
   lap('tankers');
   // jets due to land at a closed base divert; the reserve is there for this, and a jet that would run dry tops up
-  // from an alert KC-25 on the way (one more refuelling cycle)
+  // from an alert KC-25 on the way (one more refueling cycle)
   let divertTopups = 0, divertKg = 0;
   const alertSorties = [];
   sectors.forEach((s) => { s.planned = { base_arr: s.base_arr, t_land: s.t_land }; }); // before tonight's surprises
@@ -1317,7 +1317,7 @@ export function fleetBreakdown(sc, inputs, onStep = () => {}) {
   const order = v(sc.layers.order).filter((L) => LAYERS.includes(L));
   const rows = [];
   const none = runNight(withLayers(sc, []), inputs, { support: false });
-  rows.push({ step: 'none', name: 'Stage 3 route, bases, transit, turnaround; unlimited fuel', ...pickTotals(none) });
+  rows.push({ step: 'none', name: 'Route, bases, transit, turnaround; unlimited fuel', ...pickTotals(none) });
   onStep(1, order.length + 2);
   const on = [];
   order.forEach((L, i) => {

@@ -1,8 +1,9 @@
 // Stage 8: the aircraft viewer. Every aircraft at true scale on one apron with a person, an elf and a reindeer; spec
-// cards with the fleet sizes from tonight's simulation; and a refuelling view with the boom hooked up.
+// cards with the fleet sizes from tonight's simulation; and a refueling view with the boom hooked up.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createCRT, pointerToScene } from '../crt.js';
+import { createCRT } from '../crt.js';
+import { initScreen, setMonitor, keepCP437, whenScaled, scale } from '../ui.js';
 import { toWire, TYPES, buildAircraft, buildPerson, buildElf, buildReindeer, buildSleigh, buildGlider, measure, setBoom, dims, setUV, setIR, setTilt, setSkis, setRescue, setReceptacle, setFlex } from './models.js';
 import { tasFromMach } from '../atmos.js';
 import { jetModel } from '../sim/physics.js';
@@ -31,6 +32,10 @@ let renderer, crt, scene, camera, controls, apron, refuel, mode = 'apron';
 const models = {}, labels = [];
 
 async function main() {
+  initScreen(); keepCP437(document.body); setMonitor(localStorage.getItem('osn.monitor') || 'ega');
+  const pref = (k) => localStorage.getItem(`osn.${k}`);
+  document.body.classList.toggle('glow', pref('glow') !== '0');
+  document.body.classList.toggle('reduce-motion', pref('calm') === '1');
   sc = await (await fetch('../scenario.json')).json();
   applyUrlRealism();
   initScene();
@@ -38,7 +43,7 @@ async function main() {
   buildRefuel();
   renderCards();
   setMode(new URLSearchParams(location.search).get('view') === 'refuel' ? 'refuel' : 'apron');
-  $('loading').textContent = 'Running the night for fleet sizes…';
+  $('loading').textContent = 'Running the night for fleet sizes...';
   const worker = new Worker(new URL('../sim/worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = (e) => {
     if (e.data.type !== 'result') { if (e.data.type === 'error') $('loading').textContent = `Simulation failed: ${e.data.message.split('\n')[0]}`; return; }
@@ -48,7 +53,7 @@ async function main() {
     worker.terminate();
   };
   worker.postMessage({ type: 'run', id: 1, sc });
-  $('btn-apron').addEventListener('click', () => setMode('apron'));
+  $('btn-apron').addEventListener('click', () => { setMode('apron'); apronCamera(true); });
   $('btn-refuel').addEventListener('click', () => setMode('refuel'));
   $('nvg').addEventListener('change', (e) => setNVG(e.target.checked));
   const tog = (id, f) => $(id).addEventListener('click', () => { const on = $(id).getAttribute('aria-pressed') !== 'true'; $(id).setAttribute('aria-pressed', String(on)); f(on); });
@@ -56,7 +61,8 @@ async function main() {
   tog('btn-tilt', (on) => { tiltWant = on ? 0 : 90; });
   tog('btn-skis', (on) => setSkis(models.c26.children[0], on));
   tog('btn-rescue', (on) => setRescue(models.hh28.children[0], on));
-  tog('btn-fx', (on) => { document.body.classList.toggle('no-fx', !on); crt.set({ crt: on ? 1 : 0 }); });
+  tog('btn-fx', (on) => { document.body.classList.toggle('no-fx', !on); localStorage.setItem('osn.scan', on ? '1' : '0'); });
+  if (pref('scan') === '0') $('btn-fx').click();
   loop();
 }
 function applyUrlRealism() {
@@ -71,7 +77,6 @@ function applyUrlRealism() {
 function initScene() {
   const canvas = $('view');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
-  renderer.setPixelRatio(Math.min(2, devicePixelRatio));
   crt = createCRT(renderer);
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(35, 1, 0.5, 5000);
@@ -83,13 +88,14 @@ function initScene() {
   sun.position.set(120, 200, 80);
   scene.add(sun);
   const resize = () => {
-    const r = canvas.parentElement.getBoundingClientRect();
-    renderer.setSize(r.width, r.height, false);
-    camera.aspect = r.width / r.height;
+    const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
+    crt.resize(w, h, scale * (devicePixelRatio || 1));
+    controls.rotateSpeed = 1 / scale;
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
-  addEventListener('resize', resize);
-  resize();
+  new ResizeObserver(resize).observe(canvas);
+  whenScaled(resize);
   canvas.addEventListener('click', onPick);
 }
 
@@ -129,17 +135,16 @@ function buildApron() {
   labels.push({ obj: sl, h: 3, text: 'ORIGINAL SLEIGH · 9 REINDEER', type: 'scale', small: true });
   apron.userData.span = total;
 }
-function apronCamera() {
+function apronCamera(whole = false) {
   const span = apron.userData.span;
-  // in front of the noses, far enough back for the whole line: half the line over tan(half the horizontal view)
-  const hfov = 2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect);
-  const d = (span / 2 + 12) / Math.tan(hfov / 2) * 1.15;
-  camera.position.set(d * 0.97, d * 0.2, 0);
-  controls.target.set(0, 5, 0);
+  // the whole line: from the small end, looking along the noses, so the row fills the picture instead of a thin strip
+  const w = Math.max(1, 1.5 / camera.aspect);
+  if (whole) { camera.position.set(80 * w, 36 * w, -span / 2 - 62 * w); controls.target.set(8, 0, -span * 0.2); }
+  else { const z = models.sr72s.position.z, k = dims(sc, 'sr72s').L; camera.position.set(k * 1.25, k * 0.42, z + k * 0.8); controls.target.set(k * 0.12, 2, z); }
   controls.minDistance = 5; controls.maxDistance = 900;
 }
 
-// ------------------------------------------------------------------------ refuelling view
+// ------------------------------------------------------------------------ refueling view
 let kc, srj, clouds, rig;
 function buildRefuel() {
   refuel = new THREE.Group();
@@ -175,8 +180,9 @@ function hookUp(t = 0) {
   srj.position.add(tip.sub(rec));
 }
 function refuelCamera() {
-  camera.position.set(34, 3, 40);
-  controls.target.set(-12, -5, 0);
+  const k = Math.max(1, 1.9 / camera.aspect); // both aircraft in the picture, above the text window
+  camera.position.set(-6 + 40 * k, 2 + 4 * k, 40 * k);
+  controls.target.set(-6, -14 * k, 0);
   controls.minDistance = 8; controls.maxDistance = 400;
 }
 function refuelInfo() {
@@ -195,7 +201,7 @@ function refuelInfo() {
     <p class="hint">The red "Rudolph" beacon on the boom tip is infrared: switch on night-vision goggles to see it.</p>`;
 }
 function setNVG(on) {
-  crt.set({ mono: on ? 1 : 0 }); // a monochrome green screen
+  crt.set({ nvg: on }); // a monochrome green screen
   for (const g of [kc, srj, ...Object.values(models)]) setIR(g, on);
   scene.background = new THREE.Color(on ? 0x000000 : mode === 'refuel' ? 0x0000aa : 0x000000);
 }
@@ -249,7 +255,7 @@ function specs(t) {
       range: `${v(k.endurance_h)} h endurance, ${t_lb(v(k.transferable_fuel_kg))} to give`, crew: `${v(cr.tanker_crew)} elves`,
       why: 'Tailless flying wing, 35° sweep; every sawtooth trailing-edge segment parallel to a leading edge; four buried engines with S-shaped inlets on top and flat exhausts in channels; split drag rudders at the tips instead of a fin; the boom folds into a belly bay with doors and is flown by camera (no operator window).' };
     case 'e25': return { job: 'Tracks every aircraft in its region, assigns altitudes, sends jets to tankers, reroutes around weather; one shared picture for NORAD.',
-      speed: kmh_mph(v(s.e25.cruise_kmh)), range: `${v(s.e25.on_station_h)} h on station, ${v(s.e25.unrefuelled_h)} h without refuelling`,
+      speed: kmh_mph(v(s.e25.cruise_kmh)), range: `${v(s.e25.on_station_h)} h on station, ${v(s.e25.unrefuelled_h)} h without refueling`,
       crew: `${v(s.e25.flight_crew)} flight + ${v(s.e25.mission_crew)} mission elves`, why: 'Radar panels built into the leading edges instead of a rotating dish, which would wreck its stealth.' };
     case 'rq24': return { job: 'Flies ahead of the midnight band measuring winds, turbulence, icing and storms; checks tanker areas before the tankers arrive.',
       speed: `${kmh_mph(v(s.rq24.cruise_kmh))} at ${m_ft(v(s.rq24.alt_m))}`, range: `${v(s.rq24.endurance_h)} h`, crew: `Uncrewed, ${v(s.rq24.operators_per_drone)} operators on the ground`,
@@ -261,8 +267,8 @@ function specs(t) {
       speed: kmh_mph(v(s.c26.cruise_kmh)), range: `${t_lb(v(s.c26.payload_kg))} of cargo, ${m_ft(v(s.c26.runway_m))} of runway`, crew: `${v(sc.logistics.people.c26_crew)} elves`,
       why: 'Blended wing body for cargo room and efficiency; three engines on top at the back, clear of snow and gravel and hidden from below; twin tails at the corners; wide rear ramp; rough-field gear, or skis for ice runways (like the LC-130).' };
     case 'hh28': return { job: 'Picks up any crew that ejects, over oceans and polar ice, and flies medical evacuations.',
-      speed: kmh_mph(v(s.hh28.cruise_kmh)), range: `Anywhere on a route within ${v(s.hh28.response_h)} h; longer with air refuelling`, crew: `${v(s.hh28.crew)} elves`,
-      why: `Tiltrotor like the V-22 with ${v(sc.viewer.hh28.rotor_m)} m rotors: nacelles tilt up to land anywhere, forward to cruise; nose refuelling probe, hoist over the door, infrared sensor ball under the nose, a small medical bay; hi-vis panels only during a rescue.` };
+      speed: kmh_mph(v(s.hh28.cruise_kmh)), range: `Anywhere on a route within ${v(s.hh28.response_h)} h; longer with air refueling`, crew: `${v(s.hh28.crew)} elves`,
+      why: `Tiltrotor like the V-22 with ${v(sc.viewer.hh28.rotor_m)} m rotors: nacelles tilt up to land anywhere, forward to cruise; nose refueling probe, hoist over the door, infrared sensor ball under the nose, a small medical bay; hi-vis panels only during a rescue.` };
     case 'c27': return { job: 'Moves elf crews between bases for second duties and brings spare crews to wherever a jet needs one.',
       speed: kmh_mph(v(s.c27.cruise_kmh)), range: `${km_mi(v(s.c27.range_km))}, ${v(s.c27.seats)} seats`, crew: `${v(s.c27.crew)} elves`,
       why: 'Quiet business jet: engines on the rear fuselage, T-tail, big flaps and sturdy gear for short, rough runways.' };
@@ -274,7 +280,7 @@ function renderCards() {
     const d = dims(sc, t), sp = specs(t), fl = fleetOf(t), [name, role] = NAMES[t];
     return `<article class="card${focused === t ? ' on' : ''}" data-type="${t}" tabindex="0">
       <span class="stamp">TOP SECRET</span><h3>${name}</h3><div class="role">${role} · CALL SIGN ${CALLSIGN[t]}</div>
-      <div class="fleet">${fl ? `<b>${fmtBig(fl[0])}</b> in tonight's fleet${fl[1] ? ` + ${fmtBig(fl[1])} spares` : ''}` : E ? '—' : 'fleet: simulating…'}</div>
+      <div class="fleet">${fl ? `<b>${fmtBig(fl[0])}</b> in tonight's fleet${fl[1] ? ` + ${fmtBig(fl[1])} spares` : ''}` : E ? '—' : 'fleet: simulating...'}</div>
       <p>${sp.job}</p>
       <table class="spec"><tbody>
         <tr><td>Size</td><td>${m_ft(d.L)} long, ${m_ft(d.S)} span, ${m_ft(d.H)} high</td></tr>
@@ -306,8 +312,7 @@ function tween(target, pos) { tw = { t0: performance.now(), a: controls.target.c
 function onPick(ev) {
   if (mode !== 'apron') return;
   const r = ev.target.getBoundingClientRect();
-  const [cx, cy] = pointerToScene(crt, ev.target, ev.clientX, ev.clientY);
-  const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  const ndc = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
   const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
   const hits = ray.intersectObjects(Object.values(models), true);
   if (!hits.length) return;
@@ -338,20 +343,18 @@ function loop(now = 0) {
       setIR(kc, on, Math.sin(t * 6) > 0 ? 1 : 0.3); setIR(srj, on);
     }
     controls.update();
-    crt.render(scene, camera, now);
+    crt.render(scene, camera);
   } catch (err) { console.error(err); }
 }
 function placeLabels() {
-  const el = $('labels'), r = renderer.domElement.getBoundingClientRect();
+  const el = $('labels'), cv = renderer.domElement, W = cv.clientWidth, H = cv.clientHeight, used = [];
   if (!el.children.length) el.innerHTML = labels.map((l) => `<div class="lbl${l.small ? ' small' : ''}">${l.text}</div>`).join('');
-  labels.forEach((l, i) => {
-    const p = l.obj.position.clone(); p.y += l.h;
-    p.project(camera);
-    const d = el.children[i];
-    if (p.z > 1) { d.style.display = 'none'; return; }
-    d.style.display = '';
-    const [sx, sy] = crt.toScreen((p.x + 1) / 2, (1 - p.y) / 2); // where the curved tube shows it
-    d.style.transform = `translate(${Math.round(sx * r.width)}px, ${Math.round(sy * r.height)}px) translate(-50%, -100%)`;
+  labels.map((l, i) => { const p = l.obj.position.clone(); p.y += l.h; return { l, i, far: p.distanceTo(camera.position) + (l.type === focused ? -1e6 : 0), p: p.project(camera) }; }).sort((a, b) => a.far - b.far).forEach(({ l, i, p }) => {
+    const d = el.children[i], w = l.text.length * 8, y = Math.round(((1 - p.y) / 2) * H - 14);
+    const mid = ((p.x + 1) / 2) * W, x = Math.max(0, Math.min(W - w, Math.round(mid - w / 2))); // whole label stays on screen
+    const ok = p.z < 1 && mid > 0 && mid < W && y > 14 && y < H - 28 && !used.some(([a, b, c]) => x < a + c + 4 && a < x + w + 4 && Math.abs(y - b) < 15);
+    d.style.visibility = ok ? '' : 'hidden'; if (!ok) return;
+    used.push([x, y, w]); d.style.transform = `translate(${x}px, ${y}px)`;
   });
 }
 

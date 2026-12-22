@@ -13,3 +13,14 @@ export function validateScenario(base, cand, path = '') {
   }
   return errs;
 }
+
+// Scenarios saved before storms and orders existed: fill in what they lack, so they still load. Orders are checked too,
+// because they are a list and the check above only looks at settings.
+export function upgradeScenario(base, cand) {
+  if (!cand || typeof cand !== 'object') return cand;
+  cand.orders ??= structuredClone(base.orders);
+  if (cand.events && !cand.events.tonight) cand.events.tonight = structuredClone(base.events.tonight);
+  if (Array.isArray(cand.orders.value)) cand.orders.value = cand.orders.value.filter((o) => o && Number.isFinite(o.t)
+    && (o.type === 'recall' ? Number.isInteger(o.sector) : ['close', 'storm'].includes(o.type) && typeof o.base === 'string' && o.hours > 0 && o.hours <= 24));
+  return cand;
+}

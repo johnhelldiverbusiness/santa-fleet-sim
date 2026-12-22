@@ -26,11 +26,11 @@ export function fmtDist(m) {
   return `${fmtBig(km)} km (${fmtBig(kmToMi(km))} mi)`;
 }
 
-// 1.23 B / 456 M / 12.3 k
+// 1.23 B / 456.0 M / 56,300 (three figures from 10,000 up) / 1,234
 export function fmtBig(x) {
   const a = Math.abs(x);
   if (a >= 1e9) return `${(x / 1e9).toFixed(2)} B`;
   if (a >= 1e6) return `${(x / 1e6).toFixed(1)} M`;
-  if (a >= 1e4) return `${(x / 1e3).toFixed(0)} k`;
+  if (a >= 1e4) { const p = 10 ** (Math.floor(Math.log10(a)) - 2); return (Math.round(x / p) * p).toLocaleString('en-US'); }
   return Math.round(x).toLocaleString('en-US');
 }

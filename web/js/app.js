@@ -1,34 +1,39 @@
 import { loadScenario, loadRecords, computeHomes, checkStage1, val, visitShare, kidsPerHome } from './data.js';
 import { createGlobe } from './globe.js';
 import { loadRoutes, createRouteLayer } from './routes.js';
-import { createFleetLayer, COLORS } from './fleet.js';
+import { createFleetLayer } from './fleet.js';
 import { createSupportLayer, SUPPORT_COLORS } from './support_layer.js';
 import { renderLogistics, renderMonteCarlo, logisticsChecks, logisticsHandChecks } from './logistics_panel.js';
-import { validateScenario } from './scenario_io.js';
-import { createHud, boot } from './hud.js';
-import { callSign } from './feed.js';
+import { validateScenario, upgradeScenario } from './scenario_io.js';
+import { createHud } from './hud.js';
+import { startBoot } from './boot.js';
+import { speaker, setSound } from './sound.js';
+import { initScreen, setMonitor, monitor, keepCP437, placeTip, pixelate, legend, cycler, CH } from './ui.js';
+import { createConsole } from './console.js';
+import { LAYERS as MAP_LAYERS } from './commands.js';
+import { findPlaces, trackPlace } from './tracker.js';
+import { cacheKey, load as cacheLoad, save as cacheSave } from './result_cache.js';
+import { latLonToXYZ } from './geo.js';
+import { callSign, zulu, fmt } from './feed.js';
 import { LAYER_NAMES } from './sim/engine.js';
 import { PSF } from './sim/physics.js';
 import { fmtBig } from './units.js';
 import { fmtOffset, hhmmToMin, localClock } from './timewindow.js';
 
-// Sequential blue ramp (dataviz reference palette), dark -> light so bigger = brighter on the dark globe.
-const RAMP = ['#0e3d7e', '#0f4a96', '#1757ac', '#1b64be', '#2370cd', '#257de0', '#338ced',
-  '#519ced', '#6aabf1', '#84b9f3', '#9dc8f7', '#b6d5f8', '#cce3fd'];
-const rampRGB = RAMP.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
-function rampAt(t) {
-  const x = Math.max(0, Math.min(1, t)) * (rampRGB.length - 1);
-  const i = Math.min(rampRGB.length - 2, Math.floor(x)), f = x - i;
-  return rampRGB[i].map((c, k) => Math.round(c + (rampRGB[i + 1][k] - c) * f));
-}
+// Five steps, dark to light, for amounts on the map: flat palette colours, so no dithering is needed.
+const LEVELS = ['#0000aa', '#5555ff', '#00aaaa', '#55ffff', '#ffffff'];
+const levelRGB = LEVELS.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+const levelOf = (t) => Math.max(0, Math.min(LEVELS.length - 1, Math.floor(t * LEVELS.length)));
 
 const $ = (id) => document.getElementById(id);
-let supportLayer = null;
+let supportLayer = null, booting = null, con = null, caption = null;
 let hud = null, sc, data, result, routes, routes3, routesLanes, routeLayer, fleetLayer, E = null, selected = null, breakdown = null, mc = null;
-const worker = new Worker(new URL('./sim/worker.js', import.meta.url), { type: 'module' });
+// two workers: the long studies (Monte Carlo, layer breakdown) must not hold up a new night or a commander's order
+let nightWorker = null, studyWorker = null;
 let jobId = 0;
 const pending = new Map();
-worker.onmessage = (e) => {
+const startWorker = () => { const w = new Worker(new URL('./sim/worker.js', import.meta.url), { type: 'module' }); w.onmessage = onWorker; return w; };
+const onWorker = (e) => {
   const m = e.data, p = pending.get(m.id);
   if (!p) return;
   if (m.type === 'progress' || m.type === 'mcprogress') { p.progress?.(m.k, m.n, m.phase); return; }
@@ -36,32 +41,36 @@ worker.onmessage = (e) => {
   if (m.type === 'error') p.reject(new Error(m.message)); else p.resolve(m.result);
 };
 function engine(type, scn, progress) {
-  const id = ++jobId;
-  return new Promise((resolve, reject) => { pending.set(id, { resolve, reject, progress }); worker.postMessage({ type, id, sc: scn }); });
+  const id = ++jobId, w = type === 'run' ? (nightWorker ??= startWorker()) : (studyWorker ??= startWorker());
+  return new Promise((resolve, reject) => { pending.set(id, { resolve, reject, progress }); w.postMessage({ type, id, sc: scn }); });
 }
 
 async function main() {
-  const booting = boot({ skip: new URLSearchParams(location.search).get('boot') === '0' });
-  [sc, data, routes3, routesLanes] = await Promise.all([loadScenario(), loadRecords(), loadRoutes('routes'), loadRoutes('routes_lanes')]);
+  initScreen(); keepCP437(document.body);
+  setMonitor(new URLSearchParams(location.search).get('monitor') || localStorage.getItem('osn.monitor') || 'ega');
+  booting = startBoot({ mode: new URLSearchParams(location.search).get('boot') });
+  const step = (k, p) => p.then((x) => { booting.step(k); return x; }, (e) => { booting.fail(k); throw e; });
+  [sc, data, [routes3, routesLanes]] = await Promise.all([step('scenario', loadScenario().then((x) => { booting.scenario(x); return x; })), step('records', loadRecords()), step('routes', Promise.all([loadRoutes('routes'), loadRoutes('routes_lanes')]))]);
   routes = routes3;
   $('s-mult').value = sc.households.santa_visit_share_global_multiplier.value;
   applyUrlRealism();
-  $('loading').textContent = 'Running the night…';
-  await initGlobe();
+  $('loading').textContent = 'Running the night...';
+  await step('map', initGlobe());
   hud = createHud({
     globe, sc, data,
-    fleet: () => fleetLayer, routes: () => routes, E: () => E,
+    fleet: () => fleetLayer, support: () => supportLayer, caption: (x) => { caption = x; }, routes: () => routes, E: () => E,
     select: (s) => { selected = s; lastPick = null; showSelected(); }, selected: () => selected,
     simMin: () => simMin(), setSimMin: (m) => { simMs = Math.min(t1, Math.max(t0, Date.parse(data.meta.time_base_utc) + m * 60e3)); tick(); },
     playing: () => playing,
   });
-  applyResult(await engine('run', sc));
+  buildPages();
+  applyResult(await step('engine', engine('run', sc)));
   buildRealismControls();
   requestBreakdown().then(requestMonteCarlo);
   recompute();
   tick();
   $('loading').remove();
-  await booting;
+  document.querySelectorAll('select').forEach(cycler);
   $('s-mult').addEventListener('input', () => {
     sc.households.santa_visit_share_global_multiplier.value = Number($('s-mult').value);
     recompute();
@@ -91,7 +100,7 @@ function recompute() {
   renderSupport();
   renderLogisticsPanel();
   renderMission();
-  $('o-mult').textContent = `${Number($('s-mult').value).toFixed(2)}×`;
+  $('o-mult').textContent = `${Number($('s-mult').value).toFixed(2)}x`;
   drawHeat();
   renderTiles();
   renderOffsetChart();
@@ -99,6 +108,7 @@ function recompute() {
   renderHandChecks();
   renderChecks();
   hud?.setNight(E, fleetLayer);
+  renderEvents(); renderTrack();
 }
 
 // ---------------- globe + time
@@ -139,17 +149,17 @@ async function initGlobe() {
     cb.addEventListener('change', () => applyLayer(cb));
   });
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); setPlaying(!playing); }
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && !/^(range)$/.test(e.target.type)) return;
+    if (e.code === 'Space' && !/^(BUTTON|A)$/.test(e.target.tagName)) { e.preventDefault(); setPlaying(!playing); }
   });
 
   const sp = $('speeds');
   sp.innerHTML = val(sc, 'globe.speeds').map((v) =>
-    `<button data-speed="${v}" aria-pressed="${v === speed}">${v.toLocaleString('en-US')}×</button>`).join('');
+    `<button data-speed="${v}" aria-pressed="${v === speed}">${v}x</button>`).join('');
   sp.addEventListener('click', (e) => {
     const v = Number(e.target.dataset.speed);
     if (!v) return;
-    speed = v;
-    sp.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v)));
+    setSpeed(v);
   });
   globe.onFrame((now) => {
     if (lastFrame !== null && playing) {
@@ -167,6 +177,7 @@ async function initGlobe() {
   if (q.get('lat')) globe.flyTo(Number(q.get('lat')), Number(q.get('lon') || 0), Number(q.get('dist') || 3.2));
 }
 
+function setSpeed(v) { speed = v; $('speeds').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v))); }
 function setPlaying(on) {
   if (on && simMs >= t1) simMs = t0;
   playing = on;
@@ -178,11 +189,10 @@ let lastPanel = 0;
 function tick() {
   const sub = globe.setTime(simMs);
   $('t-slider').value = Math.round((simMs - t0) / 60e3);
-  const d = new Date(simMs);
-  $('clock').textContent = `${d.getUTCDate()} Dec ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())} UTC`;
   // panel numbers at most 10x a second
   const tMin = simMin();
   hud?.clockOnly(tMin);
+  if ($('caption').textContent !== (caption || '')) { $('caption').textContent = caption || ''; $('caption').hidden = !caption; }
   if (!routeLayer || !fleetLayer || !result) return; // engine still running its first night
   hud?.update(tMin);
   routeLayer.update(tMin);
@@ -191,9 +201,10 @@ function tick() {
   const now = performance.now();
   if (now - lastPanel < 100) return;
   lastPanel = now;
+  renderEventsNow(tMin); renderTrackNow(tMin);
   renderRoutesNow(tMin, rs);
   renderDashboardNow(tMin);
-  if (ss && $('d-support')) { $('d-support').textContent = ss.e25 + ss.rq24; $('d-support-sub').textContent = `${ss.e25} E-25 on station · ${ss.rq24} RQ-24 scouting`; }
+  if (ss && $('d-support')) { $('d-support').textContent = ss.e25 + ss.rq24; $('d-support-sub').textContent = `${ss.e25} E-25, ${ss.rq24} RQ-24`; }
   if (selected && !$('cell-info').hidden) showSelected();
   let openHomes = 0, openZones = 0, doneHomes = 0;
   const offs = new Set();
@@ -240,16 +251,14 @@ function drawHeat() {
   for (let i = 0; i < result.cell.length; i++) {
     const v = result.cell[i];
     if (!(v > 0)) continue; // transparent where nobody is visited
-    const rgb = v >= 1 ? rampAt(Math.log10(v) / lmax) : rampRGB[0];
+    const rgb = levelRGB[v >= 1 ? levelOf(Math.log10(v) / lmax) : 0];
     const o = i * 4;
     img.data[o] = rgb[0]; img.data[o + 1] = rgb[1]; img.data[o + 2] = rgb[2]; img.data[o + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   globe.heatUpdated();
 
-  const lg = $('legend-ramp').getContext('2d');
-  for (let x = 0; x < 220; x++) { const c = rampAt(x / 219); lg.fillStyle = `rgb(${c})`; lg.fillRect(x, 0, 1, 10); }
-  $('lg-max').textContent = fmtBig(max);
+  $('legend-ramp').innerHTML = LEVELS.map((c, i) => `<span style="background:${c}${i ? '' : ';color:#fff'}">${axisLabel(10 ** ((lmax * i) / LEVELS.length)).replace(' ', '')}</span>`).join('');
 }
 
 let lastPick = null;
@@ -272,7 +281,7 @@ function showCell(pick) {
   el.hidden = false;
   const ns = lat >= 0 ? 'N' : 'S', ew = lon >= 0 ? 'E' : 'W';
   let html = `<b>${Math.abs(lat).toFixed(2)}°${ns}, ${Math.abs(lon).toFixed(2)}°${ew}</b>
-    <button class="close" aria-label="Close" onclick="this.parentElement.hidden=true">×</button><br>
+    <button class="close" aria-label="Close" onclick="this.parentElement.hidden=true">X</button><br>
     Local time <b>${lc.text}</b> on ${24 + lc.day} Dec (${fmtOffset(off)})<br>`;
   if (!parts.length) {
     html += '<span class="muted">No population in this cell</span>';
@@ -296,7 +305,7 @@ function showCell(pick) {
 
 function utcLabel(min) {
   const d = new Date(Date.parse(data.meta.time_base_utc) + min * 60000);
-  return `${d.getUTCDate()} Dec ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`;
+  return `${d.getUTCDate()} Dec ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`;
 }
 
 // ---------------- panel
@@ -307,7 +316,7 @@ function renderTiles() {
   $('t-kids').textContent = fmtBig(s.children_under_18);
   $('t-kids-sub').textContent = `${(100 * s.children_under_18 / s.population).toFixed(1)}% of people`;
   $('t-window').textContent = `${w.hours_populated.toFixed(0)} h`;
-  $('t-window-sub').textContent = `${w.first_start_utc.slice(5)} → ${w.last_end_utc.slice(5)}`;
+  $('t-window-sub').textContent = `${utcLabel(w.start_min)} to ${utcLabel(w.end_min)}`;
   $('t-pop').textContent = fmtBig(s.population);
   $('t-pop-sub').textContent = `${s.cells_with_people.toLocaleString('en-US')} populated cells`;
 }
@@ -323,7 +332,7 @@ function offsetRows() {
 
 function renderOffsetChart() {
   const rows = offsetRows();
-  const W = 380, H = 170, padL = 40, padB = 22, padT = 6;
+  const W = 360, H = 170, padL = 48, padB = 22, padT = 8;
   const max = Math.max(...rows.map((r) => r.homes));
   const nice = niceMax(max);
   const bw = (W - padL) / rows.length;
@@ -337,34 +346,31 @@ function renderOffsetChart() {
   svg += '</g><g class="axis">';
   for (let k = 0; k <= 4; k++) {
     const v = (nice * k) / 4;
-    svg += `<text x="${padL - 4}" y="${y(v) + 3}" text-anchor="end">${k ? axisLabel(v) : 0}</text>`;
+    svg += `<text x="${padL - 4}" y="${y(v) + 5}" text-anchor="end">${k ? axisLabel(v) : 0}</text>`;
   }
   rows.forEach((r, i) => {
-    if (r.off % 120 === 0 && r.off % 60 === 0) {
+    if (r.off % 240 === 0) {
       svg += `<text x="${padL + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${r.off / 60 > 0 ? '+' : ''}${r.off / 60}</text>`;
     }
   });
   svg += '</g>';
   rows.forEach((r, i) => {
     const x = padL + i * bw + 1, w = Math.max(1, bw - 2), top = y(r.homes), h = y(0) - top;
-    const rr = Math.min(4, w / 2, h);
-    // rounded data end, square at the baseline
-    svg += `<path class="bar" data-i="${i}" d="M${x},${y(0)} V${top + rr} Q${x},${top} ${x + rr},${top} H${x + w - rr} Q${x + w},${top} ${x + w},${top + rr} V${y(0)} Z"/>`;
+    svg += `<rect class="bar" x="${x}" y="${top}" width="${w}" height="${h}" fill="${CH.a.color}"/>`;
     svg += `<rect data-i="${i}" x="${padL + i * bw}" y="${padT}" width="${bw}" height="${H - padT - padB}" fill="transparent"/>`;
   });
   svg += '</svg>';
   const el = $('offset-chart');
-  el.innerHTML = svg;
+  el.innerHTML = svg; pixelate(el);
   const tip = $('tooltip');
   el.querySelectorAll('[data-i]').forEach((n) => {
     n.addEventListener('mousemove', (e) => {
       const r = rows[n.dataset.i];
-      el.querySelectorAll('.bar').forEach((b) => b.classList.toggle('hover', b.dataset.i === n.dataset.i));
       tip.hidden = false;
       tip.innerHTML = `<b>${fmtOffset(r.off)}</b><br>${fmtBig(r.homes)} homes<br>window opens ${utcLabel(hhmmToMin(val(sc, 'delivery_window.local_start')) - r.off)}`;
-      tip.style.left = `${e.clientX + 12}px`; tip.style.top = `${e.clientY + 12}px`;
+      placeTip(tip, e);
     });
-    n.addEventListener('mouseleave', () => { tip.hidden = true; el.querySelectorAll('.bar').forEach((b) => b.classList.remove('hover')); });
+    n.addEventListener('mouseleave', () => { tip.hidden = true; });
   });
   $('offset-table').innerHTML = `<table><thead><tr><th>UTC offset</th><th>Homes</th><th>Share</th></tr></thead><tbody>${rows
     .map((r) => `<tr><td>${fmtOffset(r.off)}</td><td>${fmtBig(r.homes)}</td><td>${((100 * r.homes) / result.total).toFixed(2)}%</td></tr>`)
@@ -422,7 +428,7 @@ function renderChecks() {
   }).join('');
 }
 
-main().catch((err) => { $('loading').textContent = `Failed to load: ${err.message}`; console.error(err); });
+main().catch((err) => { if (booting) $('boot').hidden = true; $('loading').textContent = `Failed to load: ${err.message}`; console.error(err); });
 
 // short axis labels: 25 M, 100 M, 1.5 B
 function axisLabel(v) {
@@ -446,7 +452,7 @@ function routeChecks() {
     [Math.abs(total + missed - result.total) / result.total < 1e-4,
       `Every home is counted exactly once: ${fmtBig(total)} delivered + ${fmtBig(missed)} missed = ${fmtBig(total + missed)} vs ${fmtBig(result.total)} to visit`],
     [E.checks.visits_outside_window === 0 && fleetLayer.deliveredBy(lastEnd) >= total * (1 - 1e-6),
-      `No present lands outside its home's local window, with refuelling stops, glide time and spares included (${E.checks.visits_outside_window} outside)`],
+      `No present lands outside its home's local window, with refueling stops, glide time and spares included (${E.checks.visits_outside_window} outside)`],
     [missed === 0, missed === 0 ? `Every home gets its delivery tonight${E.layers.spares ? `, despite ${E.totals.failures} in-flight failures` : ''}`
       : `${fmtBig(missed)} homes (${(100 * missed / result.total).toFixed(3)}%) miss their window after ${E.totals.failures} in-flight failures: no spare could reach them in time`],
     [c.max_sector_km <= c.sector_cap_km + 1e-6,
@@ -489,7 +495,7 @@ function renderRoutesNow(tMin, rs) {
   $('d-homes-sub').textContent = `${((100 * delivered) / result.total).toFixed(1)}% of ${fmtBig(result.total)}`;
   $('d-rate').textContent = fmtBig(rate);
   $('d-jets').textContent = rs.deliver + rs.quiet + rs.refuel + rs.transit + rs.spare;
-  $('d-jets-sub').textContent = `${rs.deliver + rs.quiet + rs.spare} delivering${rs.quiet ? ` (${rs.quiet} boom-free)` : ''} · ${rs.refuel} refuelling · ${rs.transit} in transit`;
+  $('d-jets-sub').textContent = `${rs.deliver + rs.quiet + rs.spare} delivering${rs.quiet ? ` (${rs.quiet} boom-free)` : ''} · ${rs.refuel} refueling · ${rs.transit} in transit`;
   $('d-tankers').textContent = rs.tAir;
   $('d-tankers-sub').textContent = `${rs.tStation} on station`;
   $('d-fuel').textContent = t_(fleetLayer.transferredBy(tMin));
@@ -499,7 +505,7 @@ function showSelected() {
   const { kind, obj } = selected, t = simMin();
   const el = $('cell-info');
   el.hidden = false;
-  const close = '<button class="close" aria-label="Close" onclick="this.parentElement.hidden=true">×</button>';
+  const close = '<button class="close" aria-label="Close" onclick="this.parentElement.hidden=true">X</button>';
   const B = E.bases;
   if (kind === 'spare') { el.innerHTML = showSpare(obj, t, close); return; }
   if (['e25', 'rq24', 'tinsel', 'hh28'].includes(kind)) { el.innerHTML = showSupport(kind, obj, t, close); return; }
@@ -538,7 +544,8 @@ function showSelected() {
 // generic multi-series line chart with crosshair tooltip, current-time marker and table toggle
 const charts = [];
 function lineChart(elId, tableId, ts, series, { step = false } = {}) {
-  const W = 380, H = 160, padL = 30, padR = 8, padT = 8, padB = 22;
+  const W = 360, H = 160, padL = 48, padR = 8, padT = 8, padB = 22;
+  legend(elId, series);
   const tMin = ts[0], tMax = ts[ts.length - 1];
   const yMax = niceMax(Math.max(1, ...series.flatMap((s) => s.values)));
   const x = (t) => padL + ((t - tMin) / (tMax - tMin)) * (W - padL - padR);
@@ -548,19 +555,19 @@ function lineChart(elId, tableId, ts, series, { step = false } = {}) {
   let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><g class="grid">`;
   for (let k = 0; k <= 4; k++) svg += `<line x1="${padL}" x2="${W - padR}" y1="${y((yMax * k) / 4)}" y2="${y((yMax * k) / 4)}"/>`;
   svg += '</g><g class="axis">';
-  for (let k = 0; k <= 4; k++) svg += `<text x="${padL - 4}" y="${y((yMax * k) / 4) + 3}" text-anchor="end">${axisLabel((yMax * k) / 4)}</text>`;
-  const tick = tMax - tMin > 36 * 60 ? 720 : 360; // at most about six labels
+  for (let k = 0; k <= 4; k++) svg += `<text x="${padL - 4}" y="${y((yMax * k) / 4) + 5}" text-anchor="end">${axisLabel((yMax * k) / 4)}</text>`;
+  const tick = [360, 720, 1440].find((q) => (tMax - tMin) / q <= 5) || 2880; // 7 characters each: at most five fit
   for (let h = Math.ceil(tMin / tick) * tick; h <= tMax; h += tick) {
     const d = new Date(base + h * 60e3);
-    svg += `<text x="${x(h)}" y="${H - 6}" text-anchor="middle">${d.getUTCDate()}d ${pad2(d.getUTCHours())}Z</text>`;
+    if (x(h) > padL + 20 && x(h) < W - 28) svg += `<text x="${x(h)}" y="${H - 6}" text-anchor="middle">${d.getUTCDate()}d ${pad2(d.getUTCHours())}Z</text>`;
   }
   svg += '</g>';
-  for (const s of series) svg += `<path d="${path(s.values)}" fill="none" stroke="${s.color}" stroke-width="2"${s.dash ? ' stroke-dasharray="4 3"' : ''}/>`;
+  for (const s of series) svg += `<path d="${path(s.values)}" fill="none" stroke="${s.color}" stroke-width="2"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`;
   svg += `<line class="now" x1="0" x2="0" y1="${padT}" y2="${H - padB}"/>`;
   svg += `<line class="hover" x1="0" x2="0" y1="${padT}" y2="${H - padB}" visibility="hidden"/>`;
   svg += `<rect class="hit" x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent"/></svg>`;
   const el = $(elId);
-  el.innerHTML = svg;
+  el.innerHTML = svg; pixelate(el);
   const tip = $('tooltip'), svgEl = el.querySelector('svg'), hl = el.querySelector('.hover');
   el.querySelector('.hit').addEventListener('mousemove', (ev) => {
     const r = svgEl.getBoundingClientRect();
@@ -569,19 +576,20 @@ function lineChart(elId, tableId, ts, series, { step = false } = {}) {
     hl.setAttribute('x1', x(ts[i])); hl.setAttribute('x2', x(ts[i])); hl.setAttribute('visibility', 'visible');
     tip.hidden = false;
     tip.innerHTML = `<b>${utcLabel(ts[i])}</b><br>${series.map((s) => `${s.name}: ${+s.values[i].toFixed(1)}`).join('<br>')}`;
-    tip.style.left = `${ev.clientX + 12}px`; tip.style.top = `${ev.clientY + 12}px`;
+    placeTip(tip, ev);
   });
   el.querySelector('.hit').addEventListener('mouseleave', () => { tip.hidden = true; hl.setAttribute('visibility', 'hidden'); });
   $(tableId).innerHTML = `<table><thead><tr><th>UTC</th>${series.map((s) => `<th>${s.name}</th>`).join('')}</tr></thead><tbody>${ts
-    .map((t, i) => (i % 6 ? '' : `<tr><td>${utcLabel(t)}</td>${series.map((s) => `<td>${+s.values[i].toFixed(1)}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
+    .map((t, i) => (i % 6 ? '' : `<tr><td class="t">${utcLabel(t)}</td>${series.map((s) => `<td>${+s.values[i].toFixed(1)}</td>`).join('')}</tr>`)).join('')}</tbody></table>`;
+  const old = charts.findIndex((c) => c.el === el); if (old >= 0) charts.splice(old, 1);
   charts.push({ el, x, tMin, tMax });
 }
 
 function renderJetChart() {
   const ts = routes3.info.timeseries;
   lineChart('jet-chart', 'jet-chart-table', ts.t, [
-    { name: 'Sectors being flown', values: ts.busy, color: 'var(--series-1)' },
-    { name: 'Floor (fluid)', values: ts.fluid, color: 'var(--text-secondary)', dash: true },
+    { name: 'Sectors being flown', values: ts.busy, ...CH.a },
+    { name: 'Floor (fluid)', values: ts.fluid, ...CH.ref },
   ], { step: true });
 }
 
@@ -615,7 +623,7 @@ function applyResult(res) {
   supportLayer = createSupportLayer(globe, E);
   document.querySelectorAll('#layers input').forEach(applyLayer);
   selected = null;
-  if (result) { fleetLayer.setHomes(result.homes); renderFleet(); renderRealism(); renderSupport(); renderLogisticsPanel(); renderMission(); renderHandChecks(); renderChecks(); hud?.setNight(E, fleetLayer); lastPanel = 0; tick(); }
+  if (result) { fleetLayer.setHomes(result.homes); renderFleet(); renderRealism(); renderSupport(); renderLogisticsPanel(); renderMission(); renderHandChecks(); renderChecks(); hud?.setNight(E, fleetLayer); renderEvents(); renderTrack(); lastPanel = 0; tick(); }
 }
 
 // ---------------- Stage 5: realism layers
@@ -624,7 +632,7 @@ const LAYER_HELP = {
   sonic_boom: 'Boom on the ground (Carlson method)',
   heat: 'Mach 6 skin heating; cool-down before turnaround',
   crew: 'Elf duty limit, crews swap at bases',
-  refuel: 'Finite fuel, refuel cycles and KC-25 tankers (Stage 4). Off = unlimited fuel',
+  refuel: 'Finite fuel, refuel cycles and KC-25 tankers. Off = unlimited fuel',
   weather: 'GFS forecast winds; storms and turbulence on tanker tracks',
   airspace: 'Levels by direction, separation, tankers clear of airline routes',
   spares: 'Spare aircraft and seeded in-flight failures',
@@ -648,7 +656,7 @@ function buildRealismControls() {
   const rerun = (alsoBreakdown) => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      $('realism-status').textContent = 'Running the night with these layers…';
+      $('realism-status').textContent = 'Running the night with these layers...';
       const t = performance.now();
       const res = await engine('run', sc);
       applyResult(res);
@@ -660,60 +668,61 @@ function buildRealismControls() {
   $('boom-mode').addEventListener('change', (e) => { sc.layers.sonic_boom.mode.value = e.target.value; rerun(true); });
 }
 async function requestBreakdown() {
-  $('bd-status').textContent = 'Adding the layers one at a time…';
-  breakdown = await engine('breakdown', sc, (k, n) => { $('bd-status').textContent = `Adding the layers one at a time… ${k} of ${n} runs`; });
+  $('bd-status').textContent = 'Adding the layers one at a time...';
+  const key = await cacheKey('bd', sc, data.summary), hit = cacheLoad(key);
+  breakdown = hit || await engine('breakdown', sc, (k, n) => { $('bd-status').textContent = `Adding the layers one at a time... ${k} of ${n} runs`; });
+  if (!hit) cacheSave('bd', key, breakdown);
   $('bd-status').textContent = '';
   renderBreakdown();
 }
 function renderBreakdown() {
   if (!breakdown) return;
   const rows = breakdown.rows;
-  const W = 380, rowH = 22, padL = 168, padR = 44, H = rows.length * rowH + 8;
+  const W = 360, rowH = 30, padL = 2, padR = 40, H = rows.length * rowH + 4;
+  const BD = [{ name: 'SR-72S', color: 'var(--lcyan)' }, { name: 'SR-72S spares', color: 'var(--cyan)' }, { name: 'KC-25', color: 'var(--lgreen)' }];
+  legend('bd-chart', BD, { swatch: true });
   const max = niceMax(Math.max(...rows.map((r) => r.jets_total + r.tankers_total)));
   const x = (v) => padL + (v / max) * (W - padL - padR);
   let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><g class="axis">`;
   rows.forEach((r, i) => {
-    const y = 4 + i * rowH;
-    const lbl = i === 0 ? 'No layers (Stage 3 + bases)' : r.name.replace(/^\+ /, '+ ');
-    svg += `<text x="${padL - 6}" y="${y + 14}" text-anchor="end">${lbl.length > 30 ? lbl.slice(0, 29) + '…' : lbl}</text>`;
+    svg += `<text x="${padL}" y="${i * rowH + 13}">${i ? r.name : 'No layers'}</text>`;
   });
   svg += '</g>';
   rows.forEach((r, i) => {
-    const y = 6 + i * rowH, h = rowH - 8;
-    const segs = [[r.jets, 'var(--series-1)'], [r.jet_spares, 'var(--series-1-light)'], [r.tankers_total, COLORS_CSS.tanker]];
+    const y = 16 + i * rowH, h = 9;
+    const segs = [[r.jets, BD[0].color], [r.jet_spares, BD[1].color], [r.tankers_total, BD[2].color]];
     let x0 = padL;
     segs.forEach(([v, c], k) => {
       if (!(v > 0)) return;
       const w = Math.max(1, x(v) - padL - (k ? 2 : 0));
-      svg += `<rect data-i="${i}" x="${x0 + (k ? 2 : 0)}" y="${y}" width="${w}" height="${h}" rx="2" fill="${c}"/>`;
+      svg += `<rect data-i="${i}" x="${x0 + (k ? 2 : 0)}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
       x0 += w + (k ? 2 : 0);
     });
-    svg += `<text class="val" x="${x0 + 4}" y="${y + h - 3}">${r.jets_total + r.tankers_total}</text>`;
-    svg += `<rect class="hit" data-i="${i}" x="0" y="${y - 2}" width="${W}" height="${rowH}" fill="transparent"/>`;
+    svg += `<text class="val" x="${x0 + 4}" y="${y + h}">${r.jets_total + r.tankers_total}</text>`;
+    svg += `<rect class="hit" data-i="${i}" x="0" y="${i * rowH}" width="${W}" height="${rowH}" fill="transparent"/>`;
   });
   svg += '</svg>';
   const el = $('bd-chart');
-  el.innerHTML = svg;
+  el.innerHTML = svg; pixelate(el);
   const tip = $('tooltip');
   el.querySelectorAll('.hit').forEach((n) => {
     n.addEventListener('mousemove', (e) => {
       const r = rows[n.dataset.i];
       tip.hidden = false;
       tip.innerHTML = `<b>${n.dataset.i === '0' ? 'No layers' : r.name}</b><br>SR-72S ${r.jets} + ${r.jet_spares} spares<br>KC-25 ${r.tankers_total}<br>${r.sectors} sectors · ${r.jet_hours.toFixed(0)} jet-hours<br>${fmtBig(r.flight_elves)} flight elves${r.missed_homes ? `<br>${fmtBig(r.missed_homes)} homes missed` : ''}`;
-      tip.style.left = `${e.clientX + 12}px`; tip.style.top = `${e.clientY + 12}px`;
+      placeTip(tip, e);
     });
     n.addEventListener('mouseleave', () => { tip.hidden = true; });
   });
   const alt = breakdown.boom_alternative;
   const sgn = (v) => (v > 0 ? `+${v}` : v === 0 ? '0' : String(v));
-  $('bd-table').innerHTML = `<table><thead><tr><th>Layer added</th><th>SR-72S</th><th>Spares</th><th>KC-25</th><th>Δ aircraft</th><th>Elves</th></tr></thead><tbody>${rows
-    .map((r, i) => `<tr><td>${i ? r.name : 'No layers (Stage 3 route + bases, unlimited fuel)'}</td><td>${r.jets}</td><td>${r.jet_spares}</td><td>${r.tankers_total}</td><td>${i ? sgn(r.jets_total + r.tankers_total - rows[i - 1].jets_total - rows[i - 1].tankers_total) : ''}</td><td>${fmtBig(r.flight_elves)}</td></tr>`).join('')}
+  $('bd-table').innerHTML = `<table><thead><tr><th>Layer added</th><th>SR-72S</th><th>Spares</th><th>KC-25</th><th>Change</th><th>Elves</th></tr></thead><tbody>${rows
+    .map((r, i) => `<tr><td>${i ? r.name : 'No layers (route and bases, unlimited fuel)'}</td><td>${r.jets}</td><td>${r.jet_spares}</td><td>${r.tankers_total}</td><td>${i ? sgn(r.jets_total + r.tankers_total - rows[i - 1].jets_total - rows[i - 1].tankers_total) : ''}</td><td>${fmtBig(r.flight_elves)}</td></tr>`).join('')}
     <tr class="current"><td>All layers, sonic boom option ${alt.mode === 'magic' ? '(a) magic suppression' : '(b) slow down'} instead</td><td>${alt.jets}</td><td>${alt.jet_spares}</td><td>${alt.tankers_total}</td><td></td><td>${fmtBig(alt.flight_elves)}</td></tr>
   </tbody></table>`;
   const last = rows.at(-1);
   $('bd-boom').innerHTML = `Sonic boom options with every other layer on: <b>(b) slow down</b> needs ${alt.mode === 'magic' ? last.jets_total : alt.jets_total} SR-72S and ${alt.mode === 'magic' ? last.tankers_total : alt.tankers_total} KC-25; <b>(a) magic suppression</b> needs ${alt.mode === 'magic' ? alt.jets_total : last.jets_total} SR-72S and ${alt.mode === 'magic' ? alt.tankers_total : last.tankers_total} KC-25 (spares included).`;
 }
-const COLORS_CSS = { tanker: '#00a888' };
 
 function renderRealism() {
   const g = E.glider, b = E.boom, h = E.heat, c = E.crew, T = E.totals, on = E.layers;
@@ -738,7 +747,7 @@ function renderRealism() {
       Inner structure soaks to ${k(h.soak_k)}, cools to ${k(h.at_landing_k)} in the landing glide, then needs <b>${h.cooldown_min.toFixed(0)} min</b> on the ground to reach ${k(h.safe_k)}. Turnaround ${T.jet_turnaround_min.toFixed(0)} min.`),
     row('crew', '5. Crew limits', `${c.limited ? `Duty ≤ ${val(sc, 'layers.crew.duty_limit_h')} h including ${val(sc, 'layers.crew.preflight_min')} min preflight and ${val(sc, 'layers.crew.postflight_min')} min debrief; crews swap at bases.` : 'Off: no duty limit (crews counted anyway).'}
       <b>${fmtBig(c.jet_crews)} jet crews (${fmtBig(c.jet_elves)} elves)</b>, ${fmtBig(c.tanker_crews)} tanker crews (${fmtBig(c.tanker_elves)} elves). Longest duty ${(c.longest_duty_min / 60).toFixed(1)} h, longest flight ${(c.longest_flight_min / 60).toFixed(1)} h.`),
-    row('refuel', '6. Refuelling overhead', on.refuel ? `${T.refuels} refuels (${T.refuels_on_route} on route, ${T.refuels_post} to get home), ${t_(T.special_fuel_transferred_kg)} passed, ${(T.refuels * E.cycle.total_s / 3600).toFixed(0)} jet-hours away from the route. ${T.tanker_sorties} tanker sorties to ${T.tracks} tracks.` : 'Off: unlimited fuel, no tankers.'),
+    row('refuel', '6. Refueling overhead', on.refuel ? `${T.refuels} refuels (${T.refuels_on_route} on route, ${T.refuels_post} to get home), ${t_(T.special_fuel_transferred_kg)} passed, ${(T.refuels * E.cycle.total_s / 3600).toFixed(0)} jet-hours away from the route. ${T.tanker_sorties} tanker sorties to ${T.tracks} tracks.` : 'Off: unlimited fuel, no tankers.'),
     row('weather', '7. Weather', on.weather ? `GFS forecast winds for the night (Open-Meteo, 5° grid, 3-hourly). At 30 hPa the winds ${T.wind_minutes_saved >= 0 ? 'save' : 'cost'} ${Math.abs(T.wind_minutes_saved).toFixed(0)} jet-minutes in total over the night: Mach 6 is about 36× the wind speed.
       ${tracksBad.length} of ${E.tracks.length} tanker tracks see turbulence or storms: ${tracksBad.slice(0, 6).map((t) => `${t.name} (${t.turbulence ? `shear ${t.maxShear.toFixed(1)} m/s/km` : ''}${t.storm ? ` CAPE ${t.maxCape.toFixed(0)}` : ''})`).join(', ')}${tracksBad.length > 6 ? '…' : ''}.` : 'Off: still air.'),
     row('airspace', '8. Airspace', on.airspace ? `Eastbound at ${val(sc, 'layers.airspace.east_alt_m') / 1000} km, westbound at ${val(sc, 'layers.airspace.west_alt_m') / 1000} km. ${sep.conflict_pairs} pairs of jets came within ${sep.min_km} km on the same level; ${sep.levels_used} levels clear ${sep.conflict_pairs - sep.after_levels} of them (${sep.after_levels} left).
@@ -752,13 +761,19 @@ function renderRealism() {
 }
 
 // ---------------- Stage 4: fuel, tankers and bases (now from the engine, with the current layers)
-const t_ = (kg) => (kg < 1e4 ? `${Math.round(kg).toLocaleString('en-US')} kg` : kg < 1e6 ? `${Math.round(kg / 1000).toLocaleString('en-US')} t` : `${(kg / 1e6).toFixed(1)} kt`);
+const t_ = (kg) => (kg < 1e4 ? `${Math.round(kg).toLocaleString('en-US')} kg` : `${fmtBig(kg / 1000)} t`);
 const gal = (kg, rho = 0.8) => `${fmtBig(kg / rho / 3.785411784)} gal`;
+// KC-25s that refuel the support aircraft, on top of the ones for the jets
+const supportTankers = () => (E.logistics ? E.logistics.supply.support_tankers : 0);
+// all support aircraft: the C-26 count is the logistics one (ships carry most of the fuel, so fewer C-26s are needed)
+const c26Spares = () => (E.logistics ? Math.ceil((E.logistics.supply.c26_total * E.support.c26.spares) / Math.max(1, E.support.c26.aircraft)) : E.support.c26.spares);
+const supportAircraft = () => (E.support ? E.support.totals.aircraft + (E.logistics ? E.logistics.supply.c26_total - E.support.c26.aircraft : 0) : 0);
 function renderFleet() {
   const F = E, T = F.totals, c = F.cycle, p = F.perf;
-  $('f-jets').textContent = T.jets_total;
-  $('f-jets-sub').textContent = `${T.jets} scheduled + ${T.jet_spares} spares · ${T.sectors} sectors`;
-  $('f-tankers').textContent = T.tankers_total;
+  const extra = supportTankers();
+  $('f-jets').textContent = T.jets_scheduled;
+  $('f-jets-sub').textContent = `+ ${T.jet_spares} spares · ${T.sectors} sectors`;
+  $('f-tankers').textContent = T.tankers + extra;
   $('f-bases').textContent = T.bases;
   $('f-bases-sub').textContent = `HQ + ${T.bases - 1} forward · ${T.tracks} tanker tracks`;
   $('f-refuels').textContent = T.refuels;
@@ -780,19 +795,19 @@ function renderFleet() {
     <tr><td>Regular jet fuel burned by tankers (incl. repositioning)</td><td>${t_(T.jet_fuel_tankers_kg + T.tanker_ferry_fuel_kg)}</td><td>${gal(T.jet_fuel_tankers_kg + T.tanker_ferry_fuel_kg)}</td></tr>
   </tbody></table>`;
   $('f-breakdown').innerHTML = `<table><thead><tr><th>Fleet tonight</th><th>Scheduled</th><th>Spares</th><th>Total</th></tr></thead><tbody>
-    <tr><td>SR-72S jets</td><td>${T.jets}</td><td>${T.jet_spares}</td><td>${T.jets_total}</td></tr>
-    <tr><td>KC-25 tankers</td><td>${T.tankers}</td><td>${T.tanker_spares}</td><td>${T.tankers_total}</td></tr>
+    <tr><td>SR-72S jets</td><td>${T.jets_scheduled}</td><td>${T.jet_spares}</td><td>${T.jets_total}</td></tr>
+    <tr><td>KC-25 for the jets</td><td>${T.tankers}</td><td>${T.tanker_spares}</td><td>${T.tankers_total}</td></tr>
+    <tr><td>KC-25 for support aircraft</td><td>${extra}</td><td>0</td><td>${extra}</td></tr>
     <tr><td>Flight elves</td><td colspan="2">${fmtBig(T.jet_crews)} jet crews, ${fmtBig(T.tanker_crews)} tanker crews</td><td>${fmtBig(T.flight_elves)}</td></tr>
   </tbody></table>`;
   $('f-bases-table').innerHTML = `<table><thead><tr><th>Base</th><th>Jet deps</th><th>Tanker sorties</th><th>Peak jets on ground</th></tr></thead><tbody>${F.bases
     .map((b) => `<tr><td>${b.name}</td><td>${b.departures}</td><td>${b.tanker_sorties}</td><td>${b.peak_jets_on_ground}</td></tr>`).join('')}</tbody></table>`;
   const ts = fleetLayer.timeseries();
-  $('f-tankers-sub').textContent = `${T.tankers} + ${T.tanker_spares} spares · ${T.tanker_sorties} sorties · peak ${Math.max(0, ...ts.tankers)} airborne`;
-  const css = (x) => `rgb(${x.map((q) => Math.round(q * 255)).join(',')})`;
+  $('f-tankers-sub').textContent = `+ ${T.tanker_spares} spares · ${T.tankers} for jets, ${extra} for support`;
   lineChart('air-chart', 'air-chart-table', ts.t, [
-    { name: 'Jets airborne', values: ts.jets, color: css(COLORS.deliver) },
-    { name: 'Jets refuelling', values: ts.refuel, color: css(COLORS.refuel) },
-    { name: 'Tankers airborne', values: ts.tankers, color: css(COLORS.tanker) },
+    { name: 'Jets airborne', values: ts.jets, ...CH.a },
+    { name: 'Jets refueling', values: ts.refuel, ...CH.b },
+    { name: 'Tankers airborne', values: ts.tankers, ...CH.c },
   ]);
 }
 
@@ -825,13 +840,13 @@ function realismHandChecks() {
     const ratio = Math.sqrt(2930.6 / 2788.4) * (35 / 8) ** 0.125 * (24000 / 24384) ** -0.75 * (33 / 32.74) ** 0.75;
     const hand = 0.9 * ratio;
     out.push({ name: 'SR-72S sonic boom', hand_text: `${hand.toFixed(2)} psf`, sim_text: `${b.fast_psf.toFixed(2)} psf`, diff_pct: (100 * (b.fast_psf - hand)) / hand,
-      how: `Scale the SR-71's 0.9 psf: √(p 24 km / p 24.4 km) × ((36−1)/(9−1))^⅛ × (24.0/24.4 km)^-¾ × (33/32.7 m)^¾ = ${ratio.toFixed(3)}` });
+      how: `Scale the SR-71's 0.9 psf: √(p 24 km / p 24.4 km) × ((36-1)/(9-1))^1/8 × (24.0/24.4 km)^-3/4 × (33/32.7 m)^3/4 = ${ratio.toFixed(3)}` });
   }
   {
     const h = E.heat;
     const T = 220.65, hand = T * (1 + 0.2 * 36);
     out.push({ name: 'Stagnation temperature at Mach 6', hand_text: `${hand.toFixed(0)} K`, sim_text: `${h.stagnation_k.toFixed(0)} K`, diff_pct: (100 * (h.stagnation_k - hand)) / hand,
-      how: 'T0 = T (1 + (γ−1)/2 M²) = 220.65 K × (1 + 0.2 × 36)' });
+      how: 'T0 = T (1 + (k-1)/2 M²) = 220.65 K × (1 + 0.2 × 36)' });
   }
   return out;
 }
@@ -850,7 +865,7 @@ function fleetChecks() {
       [c.requests_beyond_glide === 0,
         `Every refuel point is within the jet's own descent glide of its tanker track (max ${fmtBig(c.max_request_to_track_km)} km; ${c.requests_beyond_glide} beyond)`],
       [c.boom_rate_ok, `Boom transfers stay within the ${val(sc, 'refuel.boom_rate_kg_min').toLocaleString('en-US')} kg/min boom rate`]);
-  } else items.push(['warn', 'Refuelling layer off: jets have unlimited fuel, so the fuel checks are skipped']);
+  } else items.push(['warn', 'Refueling layer off: jets have unlimited fuel, so the fuel checks are skipped']);
   if (E.layers.crew) items.push([c.crew_over_limit === 0, `No crew over its duty limit: longest duty ${(c.longest_duty_min / 60).toFixed(2)} h ≤ ${(c.duty_limit_min / 60).toFixed(0)} h (${fmtBig(T.jet_crews + T.tanker_crews)} crews)`]);
   else items.push(['warn', `Crew layer off: no duty limit applied (longest duty ${(c.longest_duty_min / 60).toFixed(1)} h)`]);
   if (E.layers.present_release) items.push([c.release_rate_peak_per_s <= c.release_rate_max_per_s + 1e-6,
@@ -860,7 +875,7 @@ function fleetChecks() {
     c.tracks_near_corridor === 0 ? `Every tanker track is at least ${val(sc, 'layers.airspace.corridor_half_width_km')} km clear of the airline corridors`
       : `${c.tracks_near_corridor} of ${E.tracks.length} tanker tracks could not move fully clear of an airline corridor without leaving a jet's glide (they fly at 7.6 km, below the airline levels of 9-12 km)`]);
   if (E.layers.weather) items.push([(c.tracks_in_storm + c.tracks_in_turbulence) === 0 ? true : 'warn',
-    `${c.tracks_in_storm} tanker tracks in storms and ${c.tracks_in_turbulence} in likely turbulence (marked amber on the globe)`]);
+    `${c.tracks_in_storm} tanker tracks in storms and ${c.tracks_in_turbulence} in likely turbulence (brown on the globe, yellow when in use)`]);
   if (E.layers.spares) items.push([T.spares_used <= T.jet_spares, `Spares suffice in number: ${T.spares_used} used of ${T.jet_spares} held`]);
   return items;
 }
@@ -897,8 +912,8 @@ function renderSupport() {
   const S = E.support;
   if (!S || !$('s-table')) return;
   const P = sc.support, n = (x) => fmtBig(x);
-  $('s-total').textContent = n(S.totals.aircraft);
-  $('s-total-sub').textContent = `+ ${n(S.totals.spares)} spares · ${n(S.totals.crewed_elves)} elves aboard, ${n(S.totals.operators)} drone operators`;
+  $('s-total').textContent = n(supportAircraft());
+  $('s-total-sub').textContent = `+ ${n(S.totals.spares - S.c26.spares + c26Spares())} spares · ${n(S.totals.crewed_elves)} elves aboard, ${n(S.totals.operators)} drone operators`;
   const rows = [
     ['E-25 Polaris', 'Command and airspace control', `${S.e25.aircraft} + ${S.e25.spares}`,
       `Every 30 min, the fewest E-25 stations that cover every airborne SR-72S and KC-25 within ${n(S.e25.radius_km)} km, at most ${S.e25.capacity} aircraft each (${val(sc, 'support.e25.mission_crew')} mission elves × ${val(sc, 'support.e25.aircraft_per_controller')}). Peak ${S.e25.peak_on_station} on station; ${S.e25.sorties.length} sorties with handovers.`,
@@ -909,8 +924,8 @@ function renderSupport() {
     ['Tinsel', 'Secure relay network', `${n(S.tinsel.relays)} + ${n(S.tinsel.spares)}`,
       `Fewest relays (greedy cover) so every route point, transit leg, tanker track and base is within ${n(S.tinsel.radius_km)} km of at least ${S.tinsel.coverage} relays: ${n(S.tinsel.points)} points checked.`,
       'weeks aloft', '—'],
-    ['C-26 Sleighlifter', 'Heavy cargo and resupply', `${S.c26.aircraft} + ${S.c26.spares}`,
-      `Pre-season: ${Math.round(S.c26.tonnes).toLocaleString('en-US')} t (fuel for the night + ${(100 * val(sc, 'support.c26.reserve_share')).toFixed(0)}% reserve, spares and kit, ${n(S.c26.elves_deployed)} elves) from North Pole HQ in ${S.c26.trips} trips of ${val(sc, 'support.c26.payload_kg') / 1000} t over ${val(sc, 'support.c26.days')} days. ${S.c26.night_standby} on standby tonight.${E.logistics ? ` <b>Stage 7 refines this to ${E.logistics.supply.c26_total}</b>: ships carry the fuel to ports, C-26s fly only inland legs, kit and tonight's top-ups (see Logistics).` : ''}`,
+    ['C-26 Sleighlifter', 'Heavy cargo and resupply', `${E.logistics ? E.logistics.supply.c26_total : S.c26.aircraft} + ${c26Spares()}`,
+      `Pre-season: ${Math.round(S.c26.tonnes).toLocaleString('en-US')} t (fuel for the night + ${(100 * val(sc, 'support.c26.reserve_share')).toFixed(0)}% reserve, spares and kit, ${n(S.c26.elves_deployed)} elves) from North Pole HQ in ${S.c26.trips} trips of ${val(sc, 'support.c26.payload_kg') / 1000} t over ${val(sc, 'support.c26.days')} days. ${S.c26.night_standby} on standby tonight.${E.logistics ? ` By air alone that would take ${S.c26.aircraft}; ships carry the fuel to ports, so ${E.logistics.supply.c26_total} are enough (see Logistics).` : ''}`,
       `${n(S.c26.flight_hours)} h`, '—'],
     ['HH-28 Guardian', 'Search and rescue', `${S.hh28.aircraft} + ${S.hh28.spares}`,
       `${S.hh28.sites.length} standby sites (${S.hh28.sites.filter((x) => x.base != null).length} at existing bases) × ${val(sc, 'support.hh28.per_site')}, chosen so every point of every route is within ${val(sc, 'support.hh28.response_h')} h (${n(S.hh28.reach_km)} km); ${S.hh28.orbits.length} airborne alert orbits where no land is close enough.`,
@@ -920,7 +935,7 @@ function renderSupport() {
       `${n(S.c27.flight_hours)} h`, `${n(S.c27.elves)}`],
   ];
   $('s-table').innerHTML = `<table class="support"><thead><tr><th>Aircraft</th><th>Fleet + spares</th><th>Flying</th><th>Crew</th></tr></thead><tbody>${rows
-    .map((r, i) => `<tr><td><span class="swatch" style="background:${['#a98bf5', '#46b4c8', '#b0b0b0', '#6b6b6b', '#ff8fa3', '#6b6b6b'][i]}"></span><b>${r[0]}</b><br><span class="muted">${r[1]}</span></td><td>${r[2]}</td><td>${r[4]}</td><td>${r[5]}</td></tr>
+    .map((r, i) => `<tr><td><span class="swatch" style="background:${['var(--lblue)', 'var(--cyan)', 'var(--lgrey)', 'var(--dgrey)', 'var(--lred)', 'var(--dgrey)'][i]}"></span><b>${r[0]}</b><br><span class="muted">${r[1]}</span></td><td>${r[2]}</td><td>${r[4]}</td><td>${r[5]}</td></tr>
       <tr class="why"><td colspan="4">${r[3]}</td></tr>`).join('')}</tbody></table>
     <p class="hint">KC-25 contacts for support aircraft: ${S.totals.kc25_contacts} (E-25 sorties over ${val(sc, 'support.e25.unrefuelled_h')} h, far HH-28 orbits). Jet fuel: E-25 ${t_(S.e25.jet_fuel_kg)}, C-26 pre-season ${t_(S.c26.jet_fuel_kg)}.</p>`;
 }
@@ -964,11 +979,14 @@ async function requestMonteCarlo() {
   const my = ++mcToken;
   if (!E.support) { $('mc-status').textContent = 'The Monte Carlo needs all the support aircraft (it uses rescue sites and tanker tracks).'; return; }
   const label = { plan: 'Planning the night', runs: 'Simulating nights', search: 'Searching spare levels' };
-  $('mc-status').textContent = 'Simulating nights with random events…';
-  const r = await engine('montecarlo', sc, (k, n, phase) => { if (my === mcToken) $('mc-status').textContent = `${label[phase] || ''}… ${k} of ${n}`; });
+  $('mc-status').textContent = 'Simulating nights with random events...';
+  const key = await cacheKey('mc', sc, data.summary), hit = cacheLoad(key);
+  const r = hit || await engine('montecarlo', sc, (k, n, phase) => { if (my === mcToken) $('mc-status').textContent = `${label[phase] || ''}… ${k} of ${n}`; });
   if (my !== mcToken) return;
+  if (!hit) cacheSave('mc', key, r);
   mc = r;
   renderMonteCarlo(panelCtx(), mc);
+  if (hit) $('mc-status').textContent += ' Saved from an earlier visit.';
   renderChecks();
   renderMission();
 }
@@ -995,7 +1013,7 @@ function renderDashboardNow(tMin) {
       lastFuelK = k;
       fleetLayer.setBaseColors(L.bases.map((b) => {
         const c = b.fuel.special.cap_kg || 1, f = Math.max(0, Math.min(1, b.special_series[k] / c));
-        return rampAt(f).map((x) => x / 255);
+        return levelRGB[levelOf(f)].map((x) => x / 255);
       }));
     }
   }
@@ -1023,18 +1041,15 @@ function baseNow(id, t) {
 function missionTiles() {
   if (!E) return [];
   const T = E.totals, S = E.support, L = E.logistics;
-  const support = S ? S.totals.aircraft : 0;
-  const c26fix = L && S ? L.supply.c26_total - S.c26.aircraft : 0;
-  const tank = T.tankers + (L ? L.supply.support_tankers : 0);
   return [
-    ['Homes tonight', fmtBig(result.total), `${fmtBig(T.missed_homes || 0)} late with tonight's failures`],
+    ['Homes tonight', fmtBig(result.total), `${fmtBig(T.missed_homes || 0)} homes late`],
     ['SR-72S jets', fmtBig(T.jets_scheduled), `+ ${fmtBig(T.jet_spares)} spares`],
-    ['KC-25 tankers', fmtBig(tank), `+ ${fmtBig(T.tanker_spares)} spares`],
-    ['Support aircraft', fmtBig(support + c26fix), S ? `E-25, RQ-24, Tinsel, C-26, HH-28, C-27` : 'support layer off'],
+    ['KC-25 tankers', fmtBig(T.tankers + supportTankers()), `+ ${fmtBig(T.tanker_spares)} spares`],
+    ['Support aircraft', fmtBig(supportAircraft()), S ? 'six types, see F4' : 'support layer off'],
     ['Elves', L ? fmtBig(L.people.total) : '—', L ? `${fmtBig(L.people.flight_total)} flying` : ''],
     ['Fuel', L ? `${fmtBig(L.supply.fuel_special_t + L.supply.fuel_jet_t)} t` : '—', L ? `${L.supply.ships} ships, ${L.supply.c26_total} C-26s` : ''],
-    ['Perfect night', mc ? `${(100 * mc.p_perfect).toFixed(1)}%` : '…', mc ? `${mc.runs} simulated nights` : 'simulating nights'],
-    ['Cost', L ? `${fmtBig(L.cost.cookies)}` : '—', 'in cookies'],
+    ['Perfect night', mc ? `${(100 * mc.p_perfect).toFixed(1)}%` : '...', mc ? `${mc.runs} simulated nights` : 'simulating nights'],
+    ['Cost', L ? fmtBig(L.cost.cookies) : '—', 'in cookies'],
   ];
 }
 function renderMission() {
@@ -1057,8 +1072,8 @@ function saveScenario() {
 }
 async function loadScenarioFile(file) {
   try {
-    const cand = JSON.parse(await file.text());
     const base = await loadScenario();
+    const cand = upgradeScenario(base, JSON.parse(await file.text()));
     const errs = validateScenario(base, cand);
     if (errs.length) { $('m-status').textContent = `Not loaded: ${errs.slice(0, 3).join('; ')}${errs.length > 3 ? ` and ${errs.length - 3} more` : ''}`; return; }
     await useScenario(cand, `Loaded ${file.name}.`);
@@ -1068,7 +1083,7 @@ async function useScenario(next, msg) {
   sc = next;
   $('s-mult').value = sc.households.santa_visit_share_global_multiplier.value;
   mc = null;
-  $('m-status').textContent = 'Running the night with this scenario…';
+  $('m-status').textContent = 'Running the night with this scenario...';
   applyResult(await engine('run', sc));
   buildRealismControls();
   recompute();
@@ -1076,16 +1091,185 @@ async function useScenario(next, msg) {
   requestBreakdown().then(requestMonteCarlo);
 }
 async function exportSummary() {
-  $('m-status').textContent = 'Drawing the mission summary…';
+  $('m-status').textContent = 'Printing the mission summary...';
   const { drawSummary } = await import('./summary_export.js');
-  const canvas = drawSummary({ E, mc, sc, result, data, globeCanvas: globe.renderer.domElement, tiles: missionTiles(), checks: checkItems(), fmtBig });
+  await document.fonts.load('14px "IBM EGA"');
+  const canvas = drawSummary({ E, mc, sc, result, data, globeCanvas: globe.renderer.domElement, tiles: missionTiles(), checks: checkItems(), fmtBig, stamp: zulu(E.time_base_utc, simMin()) });
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');
   a.download = `silent-night-mission-summary.png`;
   a.click();
-  $('m-status').textContent = 'Mission summary exported (PNG, A4 landscape at 150 dpi).';
+  $('m-status').textContent = 'Mission summary printed to silent-night-mission-summary.png.';
   window.__lastSummary = canvas;
 }
 
+// ---------------- the ten pages (F1-F10)
+let page = 1;
+function setPage(n) {
+  page = n;
+  $('app').dataset.page = n; $('panel').hidden = n === 1;
+  document.querySelectorAll('.page').forEach((p) => { p.hidden = Number(p.dataset.page) !== n; });
+  document.querySelectorAll('#fkeys button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.page) === n)));
+  if (n === 3) $('feed-page').append($('feed')); else $('radar-wrap').before($('feed'));
+  $('feed-list').scrollTop = $('feed-list').scrollHeight; $('panel').scrollTop = 0;
+}
+function pickMonitor(m) {
+  setMonitor(m); localStorage.setItem('osn.monitor', monitor);
+  document.querySelectorAll('#monitors button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.monitor === monitor)));
+}
+function buildPages() {
+  $('fkeys').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setPage(Number(b.dataset.page)); });
+  addEventListener('keydown', (e) => { const m = /^F(\d+)$/.exec(e.key); if (m && +m[1] <= 10 && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); setPage(+m[1]); } });
+  // a mouse click must not leave the keyboard focus on a button, or Space would press it again instead of play/pause
+  addEventListener('click', (e) => { if (e.detail > 0) e.target.closest?.('button')?.blur(); });
+  $('monitors').addEventListener('click', (e) => { if (e.target.dataset.monitor) pickMonitor(e.target.dataset.monitor); });
+  pickMonitor(monitor);
+  $('b-reboot').addEventListener('click', () => { startBoot({ replay: true }); });
+  con = createConsole(cmdApi);
+  const order = (type) => giveOrder({ type, base: $('cmd-base').value, hours: Number($('cmd-hours').value) });
+  $('cmd-close').addEventListener('click', () => order('close'));
+  $('cmd-storm').addEventListener('click', () => order('storm'));
+  $('cmd-recall').addEventListener('click', () => { $('cmd-status').textContent = selected?.kind === 'jet' ? '' : 'Select a jet on the globe first.'; if (selected?.kind === 'jet') recall(selected.obj); });
+  $('cmd-cancel').addEventListener('click', () => cancelOrder());
+  $('ev-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) hud.jump(evs[Number(li.dataset.k)]); });
+  $('tr-form').addEventListener('submit', (e) => { e.preventDefault(); searchTown($('tr-in').value); });
+  $('tr-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) track(found[Number(li.dataset.k)]); });
+  $('tr-card').addEventListener('click', (e) => { const w = e.target.dataset.go; if (w) goTracked(w); });
+  const q = Number(new URLSearchParams(location.search).get('page')); setPage(q >= 1 && q <= 10 ? q : 1);
+}
+
+// ---------------- F5: tonight's events and the commander's orders
+let evs = [];
+const EVENT_KINDS = new Set(['forecast', 'closed', 'reopened', 'fault', 'abort', 'eject', 'rescue', 'scene', 'rescued', 'alert', 'missed', 'grounded', 'moved', 'behind']);
+function renderEvents() {
+  if (!hud) return;
+  const T = E.totals;
+  evs = hud.feed().filter((e) => EVENT_KINDS.has(e.kind));
+  $('ev-tiles').innerHTML = [['Bases closed', T.closures, `${T.diversions} aircraft diverted`], ['Jets lost', T.failures, `${T.ejections} crew ejected`], ['Jets held on the ground', T.grounded, 'at closed bases'], ['Spare flights', T.spare_flights, `${T.spares_used} of ${T.jet_spares} spares used`]]
+    .map(([l, v, x]) => `<div class="tile"><div class="tile-label">${l}</div><div class="tile-value">${v}</div><div class="tile-sub">${x}</div></div>`).join('');
+  $('ev-list').innerHTML = evs.map((e, k) => `<li data-k="${k}" tabindex="0" class="lvl-${e.level}">${zulu(E.time_base_utc, e.t)} ${e.text}</li>`).join('') || '<li>Nothing goes wrong tonight.</li>';
+  const sel = $('cmd-base');
+  if (sel.options.length !== E.bases.length) { sel.innerHTML = E.bases.map((b) => `<option>${b.code}</option>`).join(''); sel.dispatchEvent(new Event('refresh')); }
+  const L = sc.orders?.value || [];
+  $('cmd-list').innerHTML = L.map((o) => `<li>${orderText(o)}</li>`).join('') || '<li class="muted">No orders given.</li>';
+}
+let evShown = -1;
+function renderEventsNow(t) { // events still to come are dimmed
+  const n = evs.filter((e) => e.t <= t).length; if (n === evShown && $('ev-list').dataset.n === String(evs.length)) return;
+  evShown = n; $('ev-list').dataset.n = evs.length;
+  [...$('ev-list').children].forEach((li, k) => { li.style.color = evs[k] && evs[k].t > t ? 'var(--dgrey)' : ''; });
+}
+const orderText = (o) => `${zulu(E.time_base_utc, o.t)} ${o.type === 'recall' ? `RECALL JET OF SECTOR ${o.sector + 1}` : `${o.type === 'storm' ? 'STORM AT' : 'CLOSE'} ${o.base} FOR ${o.hours} H`}`;
+let replanning = false;
+async function replan(msg) {
+  replanning = true; $('cmd-status').textContent = 'Planning the rest of the night again...';
+  try {
+    const before = E.totals, res = await engine('run', sc), was = selected && { kind: selected.kind, id: selected.obj.id };
+    applyResult(res);
+    if (was) { const o = { jet: fleetLayer.jets, spare: fleetLayer.jets, tanker: fleetLayer.tankers, base: fleetLayer.bases }[was.kind]?.find((x) => x.id === was.id && (x.kind || was.kind) === was.kind); if (o) { selected = { kind: was.kind, obj: o }; showSelected(); } }
+    const T = E.totals, d = (a, b, w) => (a === b ? null : `${a > b ? '+' : ''}${fmtBig(a - b)} ${w}`);
+    const diff = [d(T.grounded, before.grounded, 'jets held'), d(T.diversions, before.diversions, 'diversions'), d(T.spare_flights, before.spare_flights, 'spare flights'), d(T.missed_homes, before.missed_homes, 'homes missed')].filter(Boolean).join(', ');
+    const out = `${msg} ${diff || 'No flight had to change'}.`;
+    $('cmd-status').textContent = out; return out;
+  } finally { replanning = false; }
+}
+function giveOrder(o) {
+  if (replanning) return 'Still planning. Try again in a moment.';
+  sc.orders ??= { value: [], unit: '', note: 'Commander orders' };
+  sc.orders.value.push({ ...o, t: Math.round(simMin()) });
+  return replan('Order given.');
+}
+function cancelOrder() {
+  if (replanning) return 'Still planning. Try again in a moment.';
+  if (!sc.orders?.value.length) { $('cmd-status').textContent = 'No orders to cancel.'; return 'No orders to cancel.'; }
+  sc.orders.value.pop(); return replan('Order cancelled.');
+}
+function recall(jet) {
+  const it = fleetLayer.jetStatus(jet, simMin()).it;
+  if (!it?.s || it.s.failed || it.s.t_end <= simMin()) { const m = `${callSign.jet(jet.id)} is not flying a sector now.`; $('cmd-status').textContent = m; return m; }
+  return giveOrder({ type: 'recall', sector: it.s.id });
+}
+
+// ---------------- F8: the Santa tracker
+let places = null, found = [], tracked = null;
+async function searchTown(text) {
+  const ll = text.trim().match(/^(-?\d+(?:\.\d+)?)[ ,]+(-?\d+(?:\.\d+)?)$/);
+  if (ll && Math.abs(ll[1]) <= 90 && Math.abs(ll[2]) <= 180) { found = []; $('tr-list').innerHTML = ''; return track({ name: fmt.latlon(+ll[1], +ll[2]), region: '', country: '', lat: +ll[1], lon: +ll[2], pop: 0 }); }
+  places ??= (await (await fetch('./data/places.json')).json()).places;
+  found = findPlaces(places, text);
+  $('tr-list').innerHTML = found.length > 1 ? found.map((p, k) => `<li data-k="${k}" tabindex="0">${placeName(p)}</li>`).join('') : '';
+  if (!found.length) { tracked = null; $('tr-card').textContent = ''; $('tr-list').innerHTML = '<li class="lvl-caution">Not on the list. Try a bigger town nearby, or its latitude and longitude.</li>'; return null; }
+  return track(found[0]);
+}
+const placeName = (p) => [p.name, p.region !== p.name && p.region, p.country].filter(Boolean).join(', ');
+const localAt = (t, off) => { const c = localClock(Math.floor(t), off); return `${c.text} on ${24 + c.day} Dec`; };
+function track(p) { tracked = { p }; renderTrack(); return tracked.r; }
+function renderTrack() {
+  if (!tracked || !result) return;
+  const r = tracked.r = trackPlace(tracked.p, { data, homes: result.homes, routes, E });
+  if (!r) { $('tr-card').textContent = `No homes to visit near ${placeName(tracked.p)}.`; return; }
+  $('tr-card').innerHTML = `<b>${placeName(r.place)}</b><br><span class="big">${r.t == null ? 'MISSED' : localAt(r.t, r.off).slice(0, 5)}</span> ${r.t == null ? 'no aircraft reaches it in time tonight' : `local time, ${localAt(r.t, r.off).slice(9)}`}<br>
+    <span id="tr-now"></span><br>${r.t == null ? '' : `${utcLabel(r.t)}, sector ${r.sector + 1}<br>`}${r.who ? `Your presents: <b>${r.who}</b>${r.spare != null ? ' (a spare: the first jet dropped out)' : ''}<br>` : ''}
+    <span class="muted">Window ${localAt(r.open, r.off).slice(0, 5)} to ${localAt(r.close, r.off).slice(0, 5)}, ${fmtOffset(r.off)}. ${r.exact ? `${fmtBig(r.homes_cell)} homes in your map square.` : 'No homes in this exact map square, so this is the nearest one.'} Released ${fmtBig(r.from_km)} km from the town center.</span><br>
+    <button data-go="now">Show the aircraft</button> <button data-go="then">Go to that moment</button>`;
+  renderTrackNow(simMin());
+}
+function renderTrackNow(t) {
+  const el = $('tr-now'), r = tracked?.r; if (!el || !r || r.t == null) return;
+  const d = r.t - t, s = Math.max(0, Math.floor(Math.abs(d) * 60)), hms = `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor(s / 60) % 60)}:${pad2(s % 60)}`;
+  el.textContent = d > 0 ? `Santa arrives in ${hms}` : `Delivered ${hms} ago`;
+}
+function goTracked(when) {
+  const r = tracked?.r; if (!r) return;
+  const tg = r.spare != null ? { kind: 'spare', id: r.spare } : { kind: 'jet', id: r.jet };
+  if (when === 'then' && r.t != null) hud.jump({ t: r.release_t, target: { kind: 'point', lat: r.place.lat, lon: r.place.lon } });
+  const obj = fleetLayer.jets.find((j) => (tg.kind === 'spare' ? j.id === `S${tg.id + 1}` : j.kind === 'jet' && j.id === tg.id));
+  if (obj) { selected = { kind: obj.kind, obj }; showSelected(); }
+  if (when === 'now') { const p = hud.posOf(tg, simMin()); if (p) hud.flyDir(p, 1.9); }
+}
+
+// ---------------- the command line
+function resolve(tg) {
+  const F = fleetLayer, S = supportLayer.items, of = (kind, obj) => (obj ? { kind, obj } : null);
+  if (tg.kind === 'jet') return of('jet', F.jets.find((j) => j.kind === 'jet' && j.id === tg.n - 100)) || of('spare', F.jets.find((j) => j.id === `S${tg.n - 100 - E.jets.length}`));
+  if (tg.kind === 'tanker') return of('tanker', F.tankers.find((j) => j.id === tg.n));
+  if (tg.kind === 'base') return of('base', F.bases.find((b) => b.code === tg.code));
+  if (tg.kind === 'e25') return of('e25', (S.e25 || []).find((e) => e.ac === tg.n && simMin() >= e.so.t_dep && simMin() <= e.so.t_arr) || (S.e25 || []).find((e) => e.ac === tg.n));
+  return of(tg.kind, (S[{ rq24: 'rq', tinsel: 'tin', hh28: 'hh' }[tg.kind]] || []).find((o) => o.id === tg.n));
+}
+const plain = (html) => { const d = document.createElement('div'); d.innerHTML = html.replace(/<br\s*\/?>/g, '\n').replace(/<button.*?<\/button>/g, ''); return d.textContent.split('\n').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean); };
+const layerBox = (n) => document.querySelector(`#layers input[name="${n}"]`);
+const cmdApi = {
+  async goto({ target }) {
+    if (target.kind === 'town') { const r = await searchTown(target.text); if (!r) return `No aircraft, base or town called ${target.text}`; hud.flyDir(latLonDir(r.place), 1.8); return `${placeName(r.place)}. For the delivery time: TRACK ${r.place.name}`; }
+    const o = resolve(target); if (!o) return `${target.text} is not in tonight's fleet`;
+    selected = o; showSelected();
+    const p = hud.posOf(hud.asTarget(o), simMin()); if (p) hud.flyDir(p, 1.9);
+    return p ? `Going to ${target.text}` : `${target.text} is not flying now. STATUS ${target.text} for details`;
+  },
+  status({ target }) { const o = target.kind !== 'town' && resolve(target); if (!o) return `Unknown: ${target.text}`; selected = o; showSelected(); return plain($('cell-info').innerHTML); },
+  time({ day, min }) {
+    if (min == null) return zulu(E.time_base_utc, simMin());
+    const lo = (t0 - Date.parse(data.meta.time_base_utc)) / 60e3, hi = (t1 - Date.parse(data.meta.time_base_utc)) / 60e3;
+    const opts = [-1, 0, 1, 2].map((d) => d * 1440 + min).filter((t) => t >= lo && t <= hi && (day == null || Math.floor(t / 1440) + 24 === day));
+    if (!opts.length) return `Outside the night (${utcLabel(lo)} to ${utcLabel(hi)})`;
+    const t = opts.reduce((a, b) => (Math.abs(b - simMin()) < Math.abs(a - simMin()) ? b : a));
+    simMs = Date.parse(data.meta.time_base_utc) + t * 60e3; tick(); return `Time is ${zulu(E.time_base_utc, t)}`;
+  },
+  play() { setPlaying(true); return 'Running'; }, pause() { setPlaying(false); return 'Stopped'; }, speed({ n }) { setSpeed(n); return `Speed ${n}x`; },
+  cam({ mode }) { setPage(1); hud.setCam(mode); return `Camera ${mode}`; },
+  async track({ town }) { const r = await searchTown(town); if (!r) return `${town}: not on the town list`; setPage(8); return r.t == null ? `${placeName(r.place)}: missed tonight` : `${placeName(r.place)}: ${localAt(r.t, r.off)} local, ${r.who}`; },
+  layer({ name, on }) { const cb = layerBox(name); cb.checked = on; applyLayer(cb); return `${Object.keys(MAP_LAYERS).find((k) => MAP_LAYERS[k] === name)} ${on ? 'on' : 'off'}`; },
+  order({ type, base, hours }) { return E.bases.some((b) => b.code === base) ? giveOrder({ type, base, hours }) : [`No base ${base}. Bases:`, E.bases.map((b) => b.code).join(' ')]; },
+  recall({ n }) { const o = resolve({ kind: 'jet', n }); return o?.kind === 'jet' ? recall(o.obj) : `No jet SLEIGH ${n} to recall`; },
+  orders() { const L = sc.orders?.value || []; return L.length ? L.map(orderText) : 'No orders given'; }, cancel: () => cancelOrder(),
+  storms() { return E.closures.length ? E.closures.map((c) => `${E.bases[c.base].code.padEnd(11)}${zulu(E.time_base_utc, c.t0)} to ${zulu(E.time_base_utc, c.t1)} ${c.cause === 'storm' ? 'STORM' : 'ORDER'}`) : 'No bases closed tonight'; },
+  monitor({ name }) { pickMonitor(name); return `Monitor: ${monitor.toUpperCase()}`; }, page({ n }) { setPage(n); }, sound() { setSound(!speaker.on); return `Speaker ${speaker.on ? 'on' : 'off'}`; },
+  async export() { await exportSummary(); return 'Printed to silent-night-mission-summary.png'; }, reboot() { con.close(); startBoot({ replay: true }); },
+  dir() { return ['GLOBE    F1    TONIGHT  F2    FEED     F3', 'FLEET    F4    EVENTS   F5    LOGISTIC F6', 'REALISM  F7    TRACKER  F8    CHECKS   F9', 'SETUP    F10   AIRCRAFT EXE']; },
+  ver: () => 'NP-DOS Version 3.20', date: () => `Simulated date is ${zulu(E.time_base_utc, simMin()).slice(0, 6)}`,
+};
+const latLonDir = (p) => latLonToXYZ(p.lat, p.lon, 1);
+
 // test hook for automated browser checks (read-only use)
-window.__santa = { get supportLayer() { return supportLayer; }, get fleetLayer() { return fleetLayer; }, get globe() { return globe; }, get result() { return E; }, get breakdown() { return breakdown; }, get mc() { return mc; }, exportSummary, validateScenario, useScenario, get sc() { return sc; }, simMin: () => simMin() };
+window.__santa = { get supportLayer() { return supportLayer; }, get fleetLayer() { return fleetLayer; }, get globe() { return globe; }, get result() { return E; }, get breakdown() { return breakdown; }, get mc() { return mc; }, exportSummary, setPage, get page() { return page; }, get con() { return con; }, get tracked() { return tracked?.r; }, get orders() { return sc.orders?.value; }, validateScenario, useScenario, get sc() { return sc; }, simMin: () => simMin() };

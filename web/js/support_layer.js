@@ -6,7 +6,7 @@ import { slerpXYZ } from './routes.js';
 
 const R_KM = 6371.0088;
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-export const SUPPORT_COLORS = { e25: hex('#aa00aa'), rq24: hex('#00aaaa'), tinsel: hex('#aaaaaa'), hh28: hex('#5555ff') }; // EGA entries
+export const SUPPORT_COLORS = { e25: hex('#5555ff'), rq24: hex('#00aaaa'), tinsel: hex('#aaaaaa'), hh28: hex('#ff5555') }; // EGA entries
 const ALT = { e25: 1 + 10.7 / R_KM, rq24: 1 + 18 / R_KM, tinsel: 1 + 20 / R_KM, hh28: 1 + 3 / R_KM };
 
 function sprite(shape) {
@@ -120,6 +120,11 @@ export function createSupportLayer(globe, R) {
   for (const p of hh) hhRing.push(...ringSegs(ring(p.lat, p.lon, S.hh28.reach_km, ALT.hh28, 64)));
   groups.hh28.push(add(lines(hhRing, SUPPORT_COLORS.hh28, 0.22)));
 
+  // tonight's rescues: the HH-28 on its way, always shown
+  const resc = (R.rescues || []).map((r) => ({ kind: 'rescue', r, path: [[r.t_launch, r.from_lat, r.from_lon], [r.t_scene, r.at_lat, r.at_lon], [r.t_pickup, r.at_lat, r.at_lon], [r.t_home, B[r.home_base].lat, B[r.home_base].lon]] }));
+  const rsPts = points(resc.length, 'cross', 8, hex('#ff5555')); add(rsPts.obj);
+  const crash = points(resc.length, 'ring', 8, hex('#ff5555')); add(crash.obj);
+
   const state = { e25: 0, rq24: 0 };
   function update(t) {
     let nOn = 0, nAir = 0, ringK = 0;
@@ -142,9 +147,14 @@ export function createSupportLayer(globe, R) {
       const p = along(d.path, t, ALT.rq24);
       if (p) rqPts.pos.set(p, k * 3); else rqPts.pos.fill(0, k * 3, k * 3 + 3);
     });
+    resc.forEach((e, k) => {
+      const p = along(e.path, t, ALT.hh28), down = t >= e.r.t && t < e.r.t_pickup;
+      if (p) rsPts.pos.set(p, k * 3); else rsPts.pos.fill(0, k * 3, k * 3 + 3);
+      if (down) crash.pos.set(latLonToXYZ(e.r.at_lat, e.r.at_lon, ALT.hh28), k * 3); else crash.pos.fill(0, k * 3, k * 3 + 3);
+    });
     state.e25 = nOn; state.e25Air = nAir;
     state.rq24 = rq.filter((d) => t >= d.launch && t <= d.land).length;
-    for (const L of [e25Pts, rqPts]) { L.geo.attributes.position.needsUpdate = true; L.geo.computeBoundingSphere(); }
+    for (const L of [e25Pts, rqPts, rsPts, crash]) { L.geo.attributes.position.needsUpdate = true; L.geo.computeBoundingSphere(); }
     e25RingGeo.attributes.position.needsUpdate = true; e25RingGeo.computeBoundingSphere();
     return state;
   }
@@ -178,7 +188,7 @@ export function createSupportLayer(globe, R) {
   for (const k of Object.keys(groups)) setVisible(k, vis[k]);
 
   return {
-    update, pick, setVisible, vis, groups, items: { e25, rq, tin, hh }, positions: { e25: e25Pts.pos, rq24: rqPts.pos, hh28: hhPts.pos, tinsel: tinPts.pos },
+    update, pick, setVisible, vis, groups, items: { e25, rq, tin, hh }, positions: { e25: e25Pts.pos, rq24: rqPts.pos, hh28: hhPts.pos, tinsel: tinPts.pos, rescue: rsPts.pos },
     dispose() { for (const o of added) { globe.scene.remove(o); o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); } },
   };
 }

@@ -17,25 +17,22 @@ export function renderLogistics(ctx) {
   const S = L.supply, P = L.people, Mn = L.maintenance, C = L.cost, Sv = L.services;
   $('l-tiles').innerHTML = [
     ['Fuel for the night', `${fmtBig(S.fuel_special_t + S.fuel_jet_t)} t`, `special ${fmtBig(S.fuel_special_t)} t · jet ${fmtBig(S.fuel_jet_t)} t, + ${pct(ctx.val(sc, 'logistics.supply.reserve_share'), 0)} reserve`],
-    ['Supply ships', `${S.ships}`, `${S.ship_trips} voyages from ${S.production_sites.length} production sites`],
-    ['C-26 Sleighlifters', `${S.c26_total}`, `${S.c26_preseason} for the pre-season airlift, ${S.c26_night} for tonight's top-ups`],
-    ['Elves assigned', fmtBig(P.total), `${fmtBig(P.flight_total)} flying, ${fmtBig(P.ground_crews)} ground crew`],
-    ['Maintenance', `${fmtBig(Mn.mmh_total)} h`, `elf-hours for tonight's ${fmtBig(Object.values(Mn.flight_hours).reduce((a, b) => a + b, 0))} flight hours`],
+    ['Supply ships', `${S.ships}`, `${S.ship_trips} voyages`],
+    ['C-26', `${S.c26_total}`, `${S.c26_preseason} airlift, ${S.c26_night} tonight`],
+    ['Personnel', fmtBig(P.total), `${fmtBig(P.flight_total)} flying, ${fmtBig(P.ground_crews)} ground crew`],
+    ['Maintenance', `${fmtBig(Mn.mmh_total)} h`, `${fmtBig(Object.values(Mn.flight_hours).reduce((a, b) => a + b, 0))} flight hours`],
   ].map(([l, v, s]) => `<div class="tile"><div class="tile-label">${l}</div><div class="tile-value">${v}</div><div class="tile-sub">${s}</div></div>`).join('');
 
   // ---- supply chain
-  $('l-supply').innerHTML = `<p class="hint">Fuel comes from ${S.production_sites.length} coastal production sites (placed by the optimizer to serve the bases' needs: ${S.production_sites.map((p) => p.name).join(', ')}). Ships of ${fmtBig(ctx.val(sc, 'logistics.supply.ship_capacity_t'))} t at ${ctx.val(sc, 'logistics.supply.ship_speed_kmh')} km/h (${(ctx.val(sc, 'logistics.supply.ship_speed_kmh') / 1.852).toFixed(0)} kn) carry it to the port nearest each base over ${ctx.val(sc, 'logistics.supply.fuel_window_days')} days: ${S.ship_trips} voyages, ${fmtBig(S.ship_days)} ship-days, so ${S.ships} ships. Bases more than ${ctx.val(sc, 'logistics.supply.inland_by_air_km')} km inland get theirs by C-26 from the port (${fmtBig(S.inland_trips)} trips), and ${fmtBig(S.kit_tonnes)} t of kit and elves fly from North Pole HQ (${fmtBig(S.kit_trips)} trips). Special fuel and jet fuel are stored and tracked separately.</p>
-    <p class="hint">Tonight, a base short of fuel calls a C-26 top-up from its port: ${S.night_resupply} top-up flights${S.night_resupply ? ', each landing 30 min before the draw that needs it' : ''}. The C-26 fleet is sized for these legs, not for flying every tonne from HQ.</p>
-    <p class="hint">Support aircraft need ${S.support_kc25_contacts} KC-25 contacts (E-25 sorties past ${ctx.val(sc, 'support.e25.unrefuelled_h')} h, far HH-28 orbits). They are scattered over the globe, so each gets its own KC-25 (a ${S.support_sortie_h.toFixed(1)} h sortie): ${S.support_tankers} more tankers, ${E.totals.tankers + S.support_tankers} scheduled in all. If one tanker could reach several in turn it would be as few as ${S.support_tankers_min}.</p>`;
+  $('l-supply').innerHTML = `<table><tbody><tr><td>Production sites</td><td>${S.production_sites.length}</td></tr><tr><td>Ships</td><td>${S.ships}</td></tr><tr><td>Voyages</td><td>${S.ship_trips}</td></tr><tr><td>Top-ups tonight</td><td>${S.night_resupply}</td></tr><tr><td>Tankers, support</td><td>${S.support_tankers}</td></tr></tbody></table>`;
 
   // ---- bases table
   const rows = L.bases.slice().sort((a, b) => (b.hq - a.hq) || (b.parking_peak - a.parking_peak));
-  $('l-bases').innerHTML = `<table class="support"><thead><tr><th>Base</th><th>Parked</th><th>Service bays</th><th>Cool-down bays</th><th>Special fuel</th><th>Elves</th></tr></thead><tbody>${rows.map((b) => `
+  $('l-bases').innerHTML = `<table class="support"><thead><tr><th>Base</th><th>Parked</th><th>Service bays</th><th>Cool-down bays</th><th>Special fuel</th><th>Pers</th></tr></thead><tbody>${rows.map((b) => `
     <tr><td><b>${b.name}</b>${b.cold ? ' <span class="muted">* cold</span>' : ''}<br><span class="muted">${fmtBig(b.power_mw * 1000)} kW · ${b.deice_l ? `${fmtBig(b.deice_l)} L de-icing` : 'no de-icing'}</span></td>
       <td>${b.parking_peak} / ${b.parking_max}</td><td>${b.svc_peak} / ${b.svc_bays}</td><td>${b.cool_peak} / ${b.cool_bays}</td>
       <td>${fmtBig(b.fuel.special.need_kg / 1000)} t<br><span class="muted">min ${fmtBig(b.fuel.special.min_kg / 1000)} t of ${fmtBig(b.fuel.special.cap_kg / 1000)}</span></td>
-      <td>${fmtBig(b.elves)}<br><span class="muted">${fmtBig(b.ground_per_shift)} ground / shift</span></td></tr>`).join('')}</tbody></table>
-    <p class="hint">Peak use / capacity. A jet that lands goes through a cool-down bay, then a service bay (refuel, checks${E.logistics.services.cold_bases ? ', de-icing at cold bases' : ''}). If every bay is full it waits; the check below confirms no departure is late because of it.</p>`;
+      <td>${fmtBig(b.elves)}<br><span class="muted">${fmtBig(b.ground_per_shift)} ground / shift</span></td></tr>`).join('')}</tbody></table>`;
 
   // ---- one base over the night: fuel stock, aircraft parked, open bays
   const sel = $('l-base-select');
@@ -52,14 +49,13 @@ export function renderLogistics(ctx) {
 
   // ---- people
   const fc = P.flight_crews;
-  $('l-people').innerHTML = `<table class="support"><thead><tr><th>Who</th><th>Elves</th></tr></thead><tbody>
+  $('l-people').innerHTML = `<table class="support"><thead><tr><th>Who</th><th>Pers</th></tr></thead><tbody>
     ${Object.entries(fc).map(([k, x]) => `<tr><td>Flight crew, ${TYPE_NAMES[k]}${k === 'rq24' ? ' (drone operators)' : ''}</td><td>${n0(x)}</td></tr>`).join('')}
     <tr><td>Ground crews (all bases, ${ctx.val(sc, 'logistics.maintenance.shift_h')} h shifts)</td><td>${n0(P.ground_crews)}</td></tr>
     <tr><td>Mission planners</td><td>${n0(P.planners)}</td></tr><tr><td>Weather forecasters</td><td>${n0(P.forecasters)}</td></tr>
     <tr><td>Air traffic and ground controllers</td><td>${n0(P.controllers)}</td></tr><tr><td>Tinsel network staff</td><td>${n0(P.comms)}</td></tr>
     <tr><td>Medical staff</td><td>${n0(P.medical)}</td></tr><tr><td>Cooks</td><td>${n0(P.cooks)}</td></tr>
-    <tr><td><b>Total</b></td><td><b>${n0(P.total)}</b></td></tr></tbody></table>
-    <p class="hint">Tonight: ${fmtBig(Sv.meals_night)} meals (${ctx.val(sc, 'logistics.people.meals_per_shift')} per elf per shift), ${fmtBig(Sv.beds)} beds, ${Sv.power_mw.toFixed(0)} MW of power and heat across the bases, ${fmtBig(Sv.deice_l)} L (${fmtBig(Sv.deice_l / 3.785)} US gal) of de-icing fluid for ${fmtBig(Sv.deice_departures)} departures at ${Sv.cold_bases} cold bases. The reindeer eat ${fmtBig(Sv.reindeer_feed_kg)} kg of lichen over the season. Runways: every base has ${fmtBig(ctx.val(sc, 'logistics.bases.fob_runway_m'))} m (${fmtBig(ctx.val(sc, 'logistics.bases.fob_runway_m') * 3.2808)} ft), enough for every type (SR-72S needs ${fmtBig(ctx.val(sc, 'logistics.bases.runway_m').sr72s)} m).</p>`;
+    <tr><td><b>Total</b></td><td><b>${n0(P.total)}</b></td></tr></tbody></table>`;
 
   // ---- maintenance and parts
   $('l-maint').innerHTML = `<table class="support"><thead><tr><th>Type</th><th>Flight h</th><th>MMH/FH</th><th>Maint. h</th></tr></thead><tbody>
@@ -67,8 +63,7 @@ export function renderLogistics(ctx) {
     </tbody></table>
     <table class="support"><thead><tr><th>Spare part</th><th>Expected use</th><th>Stocked (99.9%)</th></tr></thead><tbody>
     ${Mn.parts.map((p) => `<tr><td>${p.part}<br><span class="muted">${p.rate} per ${p.per === 'fh' ? 'flight hour' : p.per} × ${n0(p.exposure)}</span></td><td>${p.expected.toFixed(1)}</td><td>${p.stock}</td></tr>`).join('')}
-    </tbody></table>
-    <p class="hint">SR-72S at ${Mn.mmh_per_fh.sr72s} maintenance elf-hours per flight hour: the SR-71 needed "hundreds". Parts are stocked so the chance of running out tonight is under 0.1% (Poisson). Before the night: ${fmtBig(Mn.rehearsal_flight_hours)} flight hours of rehearsals and qualification sorties, ${fmtBig(Mn.rehearsal_fuel_t)} t of fuel and ${fmtBig(Mn.rehearsal_mmh)} maintenance hours. After: ${fmtBig(Mn.recovery_mmh)} hours of inspections in the recovery week.</p>`;
+    </tbody></table>`;
 
   // ---- timeline
   renderTimeline(ctx);
@@ -89,7 +84,7 @@ function renderBaseCharts(ctx) {
     { name: 'Aircraft parked', values: b.parked_series, ...CH.b },
     { name: 'Service bays open', values: b.open_bays, ...CH.a },
   ], { step: true });
-  $('l-base-note').textContent = `${b.name}: needs ${n0(b.fuel.special.need_kg / 1000)} t special fuel and ${n0(b.fuel.jet.need_kg / 1000)} t jet fuel tonight; starts with ${n0(b.fuel.special.start_kg / 1000)} t and ${n0(b.fuel.jet.start_kg / 1000)} t; ${b.fuel.special.deliveries + b.fuel.jet.deliveries} C-26 top-ups. Port ${n0(b.port_km)} km away, ${n0(b.sea_km)} km by sea from its production site.`;
+  $('l-base-note').textContent = '';
 }
 
 function renderTimeline(ctx) {
@@ -124,7 +119,7 @@ function renderTimeline(ctx) {
   });
   el.querySelector('.hit').addEventListener('mouseleave', () => { tip.hidden = true; });
   const bc = T.busiest_c26, bs = T.busiest_ships;
-  $('l-timeline-note').textContent = `Busiest C-26 day: ${dayLabel(bc.day)}, ${bc.c26.toFixed(0)} flights (base setup). Busiest fuel shipping: ${dayLabel(bs.day)} onwards, ${bs.ships.toFixed(1)} ship arrivals and ${n0(bs.fuel_t)} t a day. Christmas Eve (yellow) has the night's C-26 top-ups.`;
+  $('l-timeline-note').textContent = '';
   $('l-timeline-table').innerHTML = `<table><thead><tr><th>Day</th><th>C-26 flights</th><th>Ships</th><th>Fuel t</th><th>Events</th></tr></thead><tbody>${days
     .map((d) => `<tr><td>${dayLabel(d.day)}</td><td>${d.c26.toFixed(0)}</td><td>${d.ships.toFixed(1)}</td><td>${n0(d.fuel_t)}</td><td style="text-align:left">${d.events.join(', ')}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -143,9 +138,9 @@ export function renderMonteCarlo(ctx, mc) {
   if (!mc || !$('mc-tiles')) return;
   const s = mc.search, need = s.needed, needC = s.needed_confident;
   $('mc-tiles').innerHTML = [
-    ['Chance of a perfect night', pct(mc.p_perfect), `${mc.perfect} of ${mc.runs} nights with every home on time · 95% CI ${pct(mc.ci[0])}–${pct(mc.ci[1])}`],
-    ['Spares for 99.9%', need ? `${need.spare_jets} + ${need.spare_tankers}` : 'not reached', need ? `SR-72S + KC-25 spares (${pct(need.share, 0)} of the fleet) · ${s.runs.toLocaleString('en-US')} nights each${needC ? `; ${pct(needC.share, 0)} to be 95% sure` : ''}` : `best ${pct(s.best.p_perfect)} at ${pct(s.best.share, 0)}`],
-    ['Homes late, average night', fmtBig(mc.late_mean), `worst of ${mc.runs}: ${fmtBig(mc.late_max)} · 99th percentile ${fmtBig(mc.late_p99)}`],
+    ['Success', pct(mc.p_perfect), `${mc.runs} runs`],
+    ['Spares for 99.9%', need ? `${need.spare_jets} + ${need.spare_tankers}` : 'not reached', need ? `SR-72S + KC-25` : `best ${pct(s.best.p_perfect)} at ${pct(s.best.share, 0)}`],
+    ['Homes late, mean', fmtBig(mc.late_mean), `worst ${fmtBig(mc.late_max)}`],
     ['Spares held tonight', `${mc.held.spare_jets} + ${mc.held.spare_tankers}`, `SR-72S + KC-25 (${pct(mc.held.spare_jets / mc.held.jets, 0)})`],
   ].map(([l, v, sub]) => `<div class="tile"><div class="tile-label">${l}</div><div class="tile-value">${v}</div><div class="tile-sub">${sub}</div></div>`).join('');
 
@@ -183,18 +178,18 @@ export function renderMonteCarlo(ctx, mc) {
 
   // what happens on an average night, and one sample night's log
   const m = mc.mean;
-  $('mc-events').innerHTML = `<table class="support"><thead><tr><th>Event (average per night)</th><th>Count</th><th>Response</th></tr></thead><tbody>
-    <tr><td>SR-72S breaks down</td><td>${m.jet_failures.toFixed(1)}</td><td class="l">Nearest free spare launches and flies the rest of the sector; gaps filled from the far end</td></tr>
-    <tr><td>Crew ejects</td><td>${m.ejections.toFixed(2)}</td><td class="l">HH-28 from the nearest site or orbit (slowest in ${mc.runs} nights: ${(mc.worst_rescue_min / 60).toFixed(1)} h)</td></tr>
-    <tr><td>KC-25 breaks down</td><td>${m.tanker_failures.toFixed(2)}</td><td class="l">Spare KC-25 launches; jets wait up to ${ctx.val(ctx.sc, 'events.jet_max_wait_min')} min on reserve, else abort and a spare SR-72S takes over</td></tr>
-    <tr><td>Base closed by a storm</td><td>${m.storms.toFixed(2)}</td><td class="l">Forecast ${ctx.val(ctx.sc, 'events.storm_forecast_h')} h ahead: its sectors are flown by spares from open bases, tanker sorties launch elsewhere, ${m.diversions.toFixed(1)} landings divert</td></tr>
-    <tr><td>Tinsel network outage</td><td>${m.outages.toFixed(2)}</td><td class="l">Tanker joins in the region by voice, ${ctx.val(ctx.sc, 'events.outage_rendezvous_delay_min')} min slower each</td></tr>
-    <tr><td>Recipient list changes</td><td>${fmtBig(m.list_changes)}</td><td class="l">Before the jet passes: applied. After: additions go on the zone's mop-up run (${m.mopup_adds.toFixed(0)} on ${m.mopup_runs.toFixed(0)} runs) until the list closes ${ctx.val(ctx.sc, 'events.list_freeze_min')} min before the window ends; ${m.list_next_year.toFixed(0)} later ones wait for next year</td></tr>
-    <tr><td>Spare SR-72S flights</td><td>${m.spare_flights.toFixed(1)}</td><td class="l">for ${m.jets_lost.toFixed(1)} jets lost to any cause</td></tr>
+  $('mc-events').innerHTML = `<table class="support"><thead><tr><th>Event, per night</th><th>Count</th><th>Response</th></tr></thead><tbody>
+    <tr><td>SR-72S breaks down</td><td>${m.jet_failures.toFixed(1)}</td><td class="l">Spare SR-72S</td></tr>
+    <tr><td>Crew ejects</td><td>${m.ejections.toFixed(2)}</td><td class="l">HH-28</td></tr>
+    <tr><td>KC-25 breaks down</td><td>${m.tanker_failures.toFixed(2)}</td><td class="l">Spare KC-25</td></tr>
+    <tr><td>Base closed by a storm</td><td>${m.storms.toFixed(2)}</td><td class="l">Divert, spares</td></tr>
+    <tr><td>Tinsel network outage</td><td>${m.outages.toFixed(2)}</td><td class="l">Voice</td></tr>
+    <tr><td>Recipient list changes</td><td>${fmtBig(m.list_changes)}</td><td class="l">Mop-up run</td></tr>
+    <tr><td>Spare SR-72S flights</td><td>${m.spare_flights.toFixed(1)}</td><td class="l"></td></tr>
     </tbody></table>`;
   const ex = mc.worst && mc.worst.late > 0 ? mc.worst : mc.sample;
   $('mc-log').innerHTML = ex ? `<p class="hint">${ex === mc.worst ? `Worst night (run ${ex.run + 1}): ${fmtBig(ex.late)} homes late` : `A sample night (run ${ex.run + 1})`}</p><ul class="log">${ex.log.slice(0, 40).map((l) => `<li><span class="muted">${ctx.hm(l.t)}</span> ${l.text}</li>`).join('')}</ul>` : '';
-  $('mc-status').textContent = `${mc.runs} nights + ${s.curve.length} × ${s.runs.toLocaleString('en-US')} for the spare search, in ${mc.seconds.toFixed(0)} s.`;
+  $('mc-status').textContent = '';
 }
 
 export function logisticsChecks(E, mc) {
@@ -202,12 +197,12 @@ export function logisticsChecks(E, mc) {
   if (!L) return [];
   const c = L.checks;
   const out = [
-    [c.fuel_below_reserve === 0 && c.fuel_over_storage === 0, `No base goes below its ${'20%'} fuel reserve or over its storage, for special fuel and jet fuel (${c.fuel_below_reserve} below, ${c.fuel_over_storage} over)`],
-    [c.parking_over.length === 0, c.parking_over.length ? `Parking full at ${c.parking_over.join(', ')}` : `No base runs out of parking (busiest ${Math.round(100 * Math.max(...L.bases.map((b) => b.parking_peak / b.parking_max)))}% full at its peak)`],
-    [c.departures_delayed_by_bays === 0, `No departure is late because the cool-down or service bays were full (${c.departures_delayed_by_bays} late, worst ${c.max_departure_delay_min.toFixed(0)} min)`],
-    [c.runway_short.length === 0, `Every base's runway is long enough for every type that uses it`],
+    [c.fuel_below_reserve === 0 && c.fuel_over_storage === 0, `Base fuel: ${c.fuel_below_reserve} below reserve, ${c.fuel_over_storage} over storage`],
+    [c.parking_over.length === 0, c.parking_over.length ? `Parking full: ${c.parking_over.join(', ')}` : `Parking: peak ${Math.round(100 * Math.max(...L.bases.map((b) => b.parking_peak / b.parking_max)))}%`],
+    [c.departures_delayed_by_bays === 0, `Late for bays: ${c.departures_delayed_by_bays}`],
+    [c.runway_short.length === 0, `Runways short: ${c.runway_short.length}`],
   ];
-  if (mc) out.push([mc.search.needed ? true : 'warn', mc.search.needed ? `The Monte Carlo reaches a ${pct(mc.search.target)} chance of a perfect night with ${pct(mc.search.needed.share, 0)} spares; ${pct(mc.held.spare_jets / mc.held.jets, 0)} are held` : `No spare level tried reaches ${pct(mc.search.target)}`]);
+  if (mc) out.push([mc.search.needed ? true : 'warn', mc.search.needed ? `Spares for ${pct(mc.search.target)}: ${pct(mc.search.needed.share, 0)}, held ${pct(mc.held.spare_jets / mc.held.jets, 0)}` : `Spares for ${pct(mc.search.target)}: not reached`]);
   return out;
 }
 
@@ -224,7 +219,7 @@ export function logisticsHandChecks(E, sc, val, fmtBig) {
     how: `${Su.ship_trips} voyages × (2 × ${fmtBig(avgSea)} km average sea leg / ${v('ship_speed_kmh')} km/h + ${2 * v('ship_port_days')} days in port) = ${tripDays.toFixed(1)} days each, over ${v('fuel_window_days')} days; the simulation uses each base's own distance and rounds up` });
   // SR-72S maintenance hours: total flight hours x rate, against the simulation's per-landing sum
   const fh = L.maintenance.flight_hours.sr72s, mmh = L.maintenance.mmh_per_fh.sr72s, simM = L.maintenance.mmh_by_type.sr72s;
-  out.push({ name: 'SR-72S maintenance elf-hours', hand_text: `${fmtBig(fh * mmh)} h`, sim_text: `${fmtBig(simM)} h`, diff_pct: 100 * (simM - fh * mmh) / (fh * mmh),
+  out.push({ name: 'SR-72S maintenance hours', hand_text: `${fmtBig(fh * mmh)} h`, sim_text: `${fmtBig(simM)} h`, diff_pct: 100 * (simM - fh * mmh) / (fh * mmh),
     how: `${fmtBig(fh)} flight hours × ${mmh} MMH/FH; the simulation books each flight's hours at its landing base` });
   // heat-shield panels
   const hp = L.maintenance.parts.find((p) => p.part.startsWith('Heat'));

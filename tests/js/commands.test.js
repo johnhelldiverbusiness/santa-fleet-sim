@@ -26,7 +26,7 @@ describe('command line', () => {
     expect(parse('   ')).toEqual({ cmd: 'NOP' });
   });
   it('explains what is wrong instead of guessing', () => {
-    for (const l of ['time 25:00', 'speed 7', 'show snowmen', 'close fob-mex-1 40', 'close paris', 'goto', 'recall mistletoe 1', 'page 13', 'monitor vga', 'xyzzy']) expect(parse(l).error, l).toBeTruthy();
+    for (const l of ['time 25:00', 'speed 7', 'show snowmen', 'close fob-mex-1 40', 'close paris', 'goto', 'recall mistletoe 1', 'page 16', 'monitor vga', 'xyzzy']) expect(parse(l).error, l).toBeTruthy();
   });
   it('every example in HELP is a valid command and fits 80 columns', async () => {
     for (const [ex] of HELP) for (const one of ex.split(/ \/ |, /)) { const r = parse(one.replace(/^(SHOW|HIDE)$/, '$1 JETS')); expect(r.error, one).toBeUndefined(); }

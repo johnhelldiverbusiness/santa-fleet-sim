@@ -6,10 +6,10 @@ import { EGA } from './crt.js';
 export const MAP_PALETTE = Object.values({ ...EGA, magenta: '#005500' });
 
 export const frag = /* glsl */ `
-uniform sampler2D dayMap, nightMap, heatMap, tzMap;
+uniform sampler2D dayMap, nightMap, heatMap, tzMap, rainMap;
 uniform vec3 sunDir;
 uniform float utcMin, twilight, bandHalf, winStart, winEnd;
-uniform float showLights, showBand, showWindow, showHeat;
+uniform float showLights, showBand, showWindow, showHeat, showRain;
 uniform vec2 texel;
 varying vec2 vUv;
 varying vec3 vPos;
@@ -51,6 +51,10 @@ void main() {
   }
   col = mix(col, vec3(0.6667, 0.3333, 0.0), band * showBand * step(mod(p.x + p.y, 4.0), 0.5)); // brown hatching
   col = mix(col, vec3(1.0, 1.0, 0.3333), edge * showBand);                                   // yellow outline on the zone borders
+  float rv = floor(texture2D(rainMap, vec2(vUv.x, 1.0 - vUv.y)).r * 255.0 / 40.0 + 0.5) * showRain;
+  // satellite rain in the colours of an early weather radar: cyan, yellow, red; snow white
+  if (rv > 3.5) col = mix(col, vec3(1.0), step(mod(p.x + p.y, rv > 4.5 ? 2.0 : 3.0), 0.5));
+  else if (rv > 0.5) col = mix(col, rv > 2.5 ? vec3(1.0, 0.3333, 0.3333) : rv > 1.5 ? vec3(1.0, 1.0, 0.3333) : vec3(0.3333, 1.0, 1.0), step(mod(p.x + p.y, rv > 1.5 ? 2.0 : 3.0), 0.5));
   gl_FragColor = vec4(col, 1.0);
 }`;
 

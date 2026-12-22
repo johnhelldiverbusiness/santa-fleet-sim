@@ -2,7 +2,7 @@
 // else. Plots are renewed twice a second, not every frame. The figures around it come from ops.js.
 import { splitBorders } from './geo.js';
 import { ink, linePixels, whenScaled } from './ui.js';
-import { sleighcon, boardLines, baseLines } from './ops.js';
+import { lertcon, boardLines, baseLines } from './ops.js';
 import { hhmmZ } from './feed.js';
 import { getJSON } from './net.js';
 
@@ -10,6 +10,7 @@ const LAT0 = 84, LAT1 = -58, WORLD = { lon: 11, lat: (LAT0 + LAT1) / 2, k: 1 };
 // symbols, one character per pixel
 const SYM = {
   jet: ['.###.', '#...#', '#...#'], tanker: ['.###.', '#...#', '#####'], e25: ['.###.', '#####', '#...#'],
+  home: ['...#...', '..#.#..', '.#...#.', '#######', '.#...#.', '.#####.'], fighter: ['#...#', '#...#', '.#.#.', '.#.#.', '..#..'],
   base: ['####', '#..#', '#..#', '####'], shut: ['#...#', '.#.#.', '..#..', '.#.#.', '#...#'], rescue: ['..#..', '..#..', '#####', '..#..', '..#..'], down: ['.###.', '#...#', '#.#.#', '#...#', '.###.'],
 };
 const latLon = (p) => { const r = Math.hypot(...p); return [(Math.asin(p[1] / r) * 180) / Math.PI, (Math.atan2(-p[2], p[0]) * 180) / Math.PI]; };
@@ -29,7 +30,7 @@ export function createBoard(ctx) {
     cv.style.width = `${W}px`; cv.style.height = `${H}px`; stillKey = '';
   }
   function drawStill() {
-    const key = [view.lon.toFixed(2), view.lat.toFixed(2), view.k, W, H, ink('lgrey'), !!lines].join();
+    const key = [view.lon.toFixed(2), view.lat.toFixed(2), view.k, W, H, ink('lgrey'), !!lines, ctx.rain()?.as_of, ctx.hazards().length, ctx.hazards()[0]?.from].join();
     if (key === stillKey) return; stillKey = key;
     const c = still.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
     const seg = (s, step = 1) => {
@@ -41,6 +42,12 @@ export function createBoard(ctx) {
     const d = view.k > 2 ? 10 : 30;
     for (let lon = -180; lon < 180; lon += d) for (let lat = -90; lat < 90; lat += 5) seg([lon, lat, lon, lat + 5], 6);
     for (let lat = -60; lat <= 80; lat += d) for (let lon = -180; lon < 180; lon += 5) seg([lon, lat, lon + 5, lat], 6);
+    const L = ctx.rain()?.levels, s0 = (W / 360) * view.k; // rain: a hatch, yellow where it is heavy
+    if (L) for (let y = 1; y < H; y += 3) for (let x = y % 2; x < W; x += 4) {
+      const lat = view.lat - (y - H / 2) / s0, lon = (((view.lon + (x - W / 2) / s0 + 180) % 360) + 360) % 360, k = lat < 90 && lat > -90 ? L[Math.min(359, Math.floor((90 - lat) * 2)) * 720 + Math.min(719, Math.floor(lon * 2))] : 0;
+      if (k) { c.fillStyle = ink(k % 3 === 0 ? 'yellow' : 'dgrey'); c.fillRect(x, y, 2, 1); }
+    }
+    c.fillStyle = ink('lgrey'); for (const h of ctx.hazards()) for (let i = 0; i + 1 < h.ring.length; i++) seg([h.ring[i][0], h.ring[i][1], h.ring[i + 1][0], h.ring[i + 1][1]], 3);
     if (!lines) return;
     if (view.k > 2) lines.inland.forEach((s) => seg(s, 2));
     c.fillStyle = ink(view.k > 2 ? 'lgrey' : 'dgrey'); lines.coast.forEach((s) => seg(s));
@@ -57,6 +64,8 @@ export function createBoard(ctx) {
       const u = Math.max(0, Math.min(1, (t - leg[4]) / (leg[5] - leg[4]))), dl = ((leg[3] - leg[1] + 540) % 360) - 180;
       put([leg[0] + (leg[2] - leg[0]) * u, leg[1] + dl * u], 'rescue', 'white', `G${String(r.hh28 + 1).padStart(2, '0')}`, true);
     }
+    const home = ctx.home(); if (home) put([home.lat, home.lon], 'home', 'white', 'HOME', true);
+    for (const f of ctx.fighters(t)) put([f.lat, f.lon], 'fighter', 'white', f.label, true);
     const shut = new Set((E.closures || []).filter((c) => t >= c.t0 && t < c.t1).map((c) => c.base));
     E.bases.forEach((b, i) => put([b.lat, b.lon], shut.has(i) ? 'shut' : 'base', shut.has(i) ? 'lred' : 'white', b.code.replace('FOB-', ''), shut.has(i)));
     F.jets.forEach((j, k) => {
@@ -72,6 +81,7 @@ export function createBoard(ctx) {
     // where it is midnight by the sun
     const mid = (((-(t % 1440) / 4) % 360) + 540) % 360 - 180, mx = Math.round(xy(0, mid)[0]);
     g.fillStyle = ink('lgrey'); for (let y = 0; y < H; y += 4) g.fillRect(mx, y, 1, 2);
+    g.fillStyle = ink('dgrey'); for (const a of ctx.traffic()) { const [x, y] = xy(a.lat, a.lon); g.fillRect(Math.round(x), Math.round(y), 1, 1); }
     const used = [], free = (a) => a[0] >= 0 && a[2] <= W && a[1] >= 0 && a[3] <= H && !used.some((b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]);
     plots = collect(t).map((p) => ({ ...p, x: Math.round(xy(...p.ll)[0]), y: Math.round(xy(...p.ll)[1]) })).filter((p) => p.x > -4 && p.y > -4 && p.x < W + 4 && p.y < H + 4);
     for (const p of [...plots].reverse()) { // trouble is drawn last, on top
@@ -104,8 +114,8 @@ export function createBoard(ctx) {
     if (!r) hidden = null;
     plot(t);
     $('board-zoom').hidden = view === WORLD;
-    const cols = Math.floor(W / 8), con = sleighcon(E, t), st = ctx.fleet().state;
-    $('board-con').innerHTML = `<b class="c${con.level}">SLEIGHCON ${con.level}</b>  ${con.why}`;
+    const cols = Math.floor(W / 8), con = lertcon(E, t), st = ctx.fleet().state;
+    $('board-con').innerHTML = `<b class="c${con.level}">LERTCON ${con.level}</b>  ${con.why}`;
     $('board-text').textContent = [...boardLines(E, t, { jets: ['deliver', 'quiet', 'refuel', 'transit', 'spare'].reduce((a, k) => a + st[k], 0), tankers: st.tAir, station: st.tStation, delivered: ctx.delivered(t) }, cols)].join('\n');
     const rows = Math.max(3, Math.floor($('board-bases').clientHeight / 14) - 1), B = baseLines(E, t), show = B.length > rows ? B.slice(0, rows - 1) : B;
     $('board-bases').innerHTML = `<b>BASE       ST  FUEL ACFT</b>\n${show.map((b) => (b.st === 'OPN' ? b.text : `<span class="${b.st}">${b.text}</span>`)).join('\n')}${show.length < B.length ? `\n+${B.length - show.length} MORE, ALL ${B.slice(show.length).every((b) => b.st === 'OPN') ? 'OPEN' : 'LISTED AT F4'}` : ''}`;

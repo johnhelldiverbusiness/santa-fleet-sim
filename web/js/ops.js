@@ -14,8 +14,8 @@ export function dtg(base, t) {
 const place = (lat, lon) => fmt.latlon(lat, lon).replace(/°/g, '');
 const spareJoin = (E, f) => (f.spares.length ? E.spare_flights[f.spares[0]].t_join : Infinity);
 
-// ---------------------------------------------------------------- SLEIGHCON: 5 is a normal night, 1 is homes missed
-export function sleighcon(E, t) {
+// ---------------------------------------------------------------- LERTCON: 5 is a normal night, 1 is homes missed
+export function lertcon(E, t) {
   const code = (i) => E.bases[i].code, of = (level, why) => ({ level, why });
   const missed = E.failures.filter((f) => f.missed_homes > 0 && E.sectors[f.sector].window_end <= t).reduce((a, f) => a + f.missed_homes, 0);
   if (missed > 0) return of(1, `${fmt.int(missed)} HOMES MISSED`);
@@ -27,7 +27,7 @@ export function sleighcon(E, t) {
   if (open.length) return of(3, `SECTOR ${open[0].sector + 1} WITHOUT A JET`);
   const fc = (E.closures || []).find((c) => t >= c.known && t < c.t0);
   if (fc) return of(4, `STORM FORECAST ${code(fc.base)}`);
-  return of(5, 'NORMAL OPERATIONS');
+  return of(5, 'NORMAL');
 }
 
 // ---------------------------------------------------------------- the board's figures
@@ -68,36 +68,38 @@ export function baseLines(E, t) {
 export function buildTraffic(E, { orders = [], results = new Map(), authorized = null } = {}) {
   const B = E.bases, base = E.time_base_utc, D = (t) => dtg(base, t), out = [];
   const add = (t, prec, from, to, subj, paras, x = {}) => out.push({ t, prec, from, to, subj, paras: paras.filter(Boolean), key: `${subj}|${from}|${Math.round(t)}`, ...x });
-  const HQ = 'NPHQ', hqTo = (from) => (from === HQ ? 'ALL BASES' : HQ);
-  if (authorized != null) add(authorized, 'O', HQ, 'ALL BASES', 'LAUNCH AUTHORIZATION', [`LAUNCH AUTHORIZED ${D(authorized)}.`, `${E.sectors.length} SECTORS, ${E.totals.jets_scheduled} JETS. EXECUTE THE NIGHT PLAN.`]);
+  const HQ = 'NORAD CMOC', hqTo = () => HQ;
+  if (authorized != null) add(authorized, 'O', HQ, 'ALCON', 'LAUNCH AUTHORIZATION', [`EXECUTE. ${E.sectors.length} SECTORS, ${E.totals.jets_scheduled} JETS.`]);
   for (const c of E.closures || []) {
     const code = B[c.base].code, held = E.failures.filter((f) => f.grounded && f.closed_base === c.base && f.t >= c.t0 - 720 && f.t <= c.t1).length;
     const div = E.sectors.filter((s) => s.divert && !s.failed && s.divert.from_base === c.base).length + E.sorties.filter((k) => k.divert?.from_base === c.base).length;
     const moved = E.sorties.filter((s) => s.moved?.from === c.base).length;
-    if (c.cause === 'storm' && !c.order) add(c.known, 'P', HQ, code === HQ ? 'ALL BASES' : code, 'STORM FORECAST', [`STORM EXPECTED AT ${code} FROM ${D(c.t0)} TO ${D(c.t1)}.`, 'BASE WILL CLOSE FOR THAT PERIOD.']);
-    add(c.t0, 'O', code, hqTo(code), 'BASE CLOSED', [`${code} CLOSED ${D(c.t0)}. CAUSE: ${c.cause === 'storm' ? 'STORM' : 'YOUR ORDER'}.`, `EXPECTED TO REOPEN ${D(c.t1)}.`, div + held + moved > 0 && `${held} JETS HELD, ${div} AIRCRAFT DIVERTING, ${moved} TANKER SORTIES MOVED TO OTHER BASES.`], { ack: true });
-    add(c.t1, 'R', code, hqTo(code), 'BASE REOPENED', [`${code} OPEN ${D(c.t1)}.`]);
+    if (c.cause === 'storm' && !c.order) add(c.known, 'P', HQ, code, c.why ? 'WEATHER FORECAST' : 'STORM FORECAST', [`${c.why || 'STORM'} ${D(c.t0)} TO ${D(c.t1)}. BASE CLOSES.`]);
+    add(c.t0, 'O', code, hqTo(code), 'BASE CLOSED', [`CLOSED ${D(c.t0)}. ${c.why || (c.cause === 'storm' ? 'STORM' : 'YOUR ORDER')}.`, `REOPENS ${D(c.t1)}.`, div + held + moved > 0 && `${held} JETS HELD, ${div} DIVERTING, ${moved} TANKERS MOVED.`], { ack: true });
+    add(c.t1, 'R', code, hqTo(code), 'BASE REOPENED', [`OPEN ${D(c.t1)}.`]);
   }
   for (const f of E.failures) {
     const s = E.sectors[f.sector], sp = f.spares.length ? E.spare_flights[f.spares[0]] : null, who = f.jet != null ? callSign.jet(f.jet) : '';
-    const cover = sp ? `SECTOR ${f.sector + 1} COVERED BY ${callSign.spare(E, f.spares[0])}, ON ROUTE ${D(sp.t_join)}.` : `NO SPARE AVAILABLE FOR SECTOR ${f.sector + 1}.`;
+    const cover = sp ? `SECTOR ${f.sector + 1}: ${callSign.spare(E, f.spares[0])} ${D(sp.t_join)}.` : `SECTOR ${f.sector + 1}: NO SPARE.`;
     if (f.eject) {
       const r = (E.rescues || []).find((q) => q.sector === f.sector);
-      add(f.t, 'O', who, HQ, 'CREW EJECTION', [`CREW EJECTED ${place(f.lat, f.lon)} AT ${D(f.t)}.`, r && `${r.crew} CREW. ${callSign.hh28(r.hh28)} ASSIGNED, ${fmt.km(r.km)}, ON SCENE ${D(r.t_scene)}.`, cover], { ack: true, alert: true, rescue: r || null });
+      add(f.t, 'O', who, HQ, 'CREW EJECTION', [`${place(f.lat, f.lon)}, ${D(f.t)}.`, r && `${r.crew} CREW. ${callSign.hh28(r.hh28)} ON SCENE ${D(r.t_scene)}.`, cover], { ack: true, alert: true, rescue: r || null });
     } else if (!f.grounded) {
-      add(f.t, 'P', who, HQ, { jet: 'ENGINE FAULT', tanker: 'TANKER LATE', order: 'RECALLED BY ORDER' }[f.cause] || 'MISSION ABORTED', [`OUT OF THE MISSION ${place(f.lat, f.lon)}.`, `RETURNING TO ${B[f.abort_base].code}${s.failed ? `, LANDING ${D(s.failed.t_land)}` : ''}.`, cover]);
+      add(f.t, 'P', who, HQ, { jet: 'ENGINE FAULT', tanker: 'TANKER LATE', order: 'RECALLED BY ORDER' }[f.cause] || 'MISSION ABORTED', [`${place(f.lat, f.lon)}. RTB ${B[f.abort_base].code}${s.failed ? ` ${D(s.failed.t_land)}` : ''}.`, cover]);
     }
-    if (f.missed_homes > 0) add(s.window_end, 'O', HQ, 'ALL BASES', 'HOMES MISSED', [`SECTOR ${f.sector + 1}: ${fmt.int(f.missed_homes)} HOMES NOT REACHED.`, `WINDOW CLOSED ${D(s.window_end)}.`], { ack: true, alert: true });
+    if (f.missed_homes > 0) add(s.window_end, 'O', HQ, 'ALCON', 'HOMES MISSED', [`SECTOR ${f.sector + 1}: ${fmt.int(f.missed_homes)} HOMES. WINDOW CLOSED ${D(s.window_end)}.`], { ack: true, alert: true });
   }
   for (const r of E.rescues || []) {
     const who = callSign.hh28(r.hh28);
-    add(r.t_scene, 'P', who, HQ, 'ON SCENE', [`ON SCENE ${place(r.at_lat, r.at_lon)} AT ${D(r.t_scene)}.`]);
-    add(r.t_pickup, 'P', who, HQ, 'CREW RECOVERED', [`${r.crew} CREW ABOARD ${D(r.t_pickup)}.`, `BOUND FOR ${B[r.home_base].code}, LANDING ${D(r.t_home)}.`]);
+    add(r.t_scene, 'P', who, HQ, 'ON SCENE', [`${place(r.at_lat, r.at_lon)}, ${D(r.t_scene)}.`]);
+    add(r.t_pickup, 'P', who, HQ, 'CREW RECOVERED', [`${r.crew} CREW ABOARD ${D(r.t_pickup)}.`, `${B[r.home_base].code} ${D(r.t_home)}.`]);
   }
+  const wx = E.weather_moves || [];
+  if (wx.length) add(Math.min(...wx.map((m) => m.first)) - 60, 'P', HQ, 'ALCON', 'TANKER TRACKS MOVED', [`${wx.filter((m) => m.clear).length} TRACKS CLEAR OF STORMS.`, wx.some((m) => !m.clear) && `CANNOT MOVE: ${wx.filter((m) => !m.clear).map((m) => m.name).join(', ')}.`]);
   for (const o of orders) {
     const res = results.get(o), hours = o.hours && `${o.hours} HOURS`;
-    if (o.type === 'recall') add(o.t, 'O', HQ, E.sectors[o.sector]?.jet != null ? callSign.jet(E.sectors[o.sector].jet) : `SECTOR ${o.sector + 1}`, 'RECALL ORDER', [`BREAK OFF SECTOR ${o.sector + 1} AND RETURN TO BASE.`, res && `PLAN RECOMPUTED: ${res}`]);
-    else add(o.t, 'O', HQ, o.base, 'BASE CLOSURE ORDER', [`CLOSE ${o.base} FOR ${hours}${o.type === 'storm' ? ', WEATHER' : ''}. EFFECTIVE ${D(o.t)}.`, 'DIVERT INBOUND AIRCRAFT.', res && `PLAN RECOMPUTED: ${res}`]);
+    if (o.type === 'recall') add(o.t, 'O', HQ, E.sectors[o.sector]?.jet != null ? callSign.jet(E.sectors[o.sector].jet) : `SECTOR ${o.sector + 1}`, 'RECALL ORDER', [`LEAVE SECTOR ${o.sector + 1}. RTB.`, res && `REPLANNED: ${res}`]);
+    else add(o.t, 'O', HQ, o.base, 'BASE CLOSURE ORDER', [`CLOSE ${hours}${o.type === 'storm' ? ', WEATHER' : ''}, EFFECTIVE ${D(o.t)}. DIVERT INBOUND.`, res && `REPLANNED: ${res}`]);
   }
   // an order goes out before the answer to it, even in the same minute
   const first = (m) => (m.from === HQ ? 0 : 1);
@@ -112,7 +114,7 @@ export function wrap(s, w, indent = '') {
 }
 // a message the way it comes off the printer
 export function messageLines(m, base, w = WIDTH) {
-  return [`${m.prec} ${dtg(base, m.t)}`.padEnd(w - 7) + `NR ${String(m.nr).padStart(4, '0')}`, `FM   ${m.from}`, `TO   ${m.to}`, 'BT', 'TOP SECRET', `SUBJ ${m.subj}`,
+  return [`${m.prec} ${dtg(base, m.t)}`.padEnd(w - 7) + `NR ${String(m.nr).padStart(4, '0')}`, `FM   ${m.from}`, `TO   ${m.to}`, 'BT', 'TOP SECRET NOFORN', `SUBJ ${m.subj}`,
     ...m.paras.flatMap((p, i) => wrap(`${i + 1}. ${p}`, w, '   ')), 'BT'];
 }
 
@@ -127,7 +129,7 @@ export function checklist(E) {
     ['FLIGHT CREWS', `${T.jet_crews} JET, ${T.tanker_crews} TANKER`, true]];
   if (L) rows.push(['FUEL AT BASES', `${fmt.int(start / 1000)} T`, L.bases.every((b) => ['special', 'jet'].every((k) => b.fuel[k].min_kg > 0 || !(b.fuel[k].need_kg > 0)))]);
   if (S) rows.push(['RESCUE', `${S.hh28.sites.length} SITES`, true], ['RELAY NETWORK', `${S.tinsel.sites.length} STATIONS`, true]);
-  rows.push(['WEATHER', storms ? `${storms} STORM${storms > 1 ? 'S' : ''} EXPECTED` : 'NO STORMS EXPECTED', !storms]);
+  rows.push(['WEATHER', storms ? `${storms} STORM${storms > 1 ? 'S' : ''}` : 'CLEAR', !storms]);
   return rows.map(([what, value, ok]) => ({ what, value, ok, text: `${`${what} `.padEnd(20, '.')} ${value.padEnd(36)} ${ok ? 'READY' : 'CAUTION'}` }));
 }
 // the two codes on tonight's authentication card, worked out from the plan itself: a different plan has different codes

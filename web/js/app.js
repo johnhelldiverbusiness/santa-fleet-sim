@@ -6,6 +6,7 @@ import { createSupportLayer, SUPPORT_COLORS } from './support_layer.js';
 import { renderLogistics, renderMonteCarlo, logisticsChecks, logisticsHandChecks } from './logistics_panel.js';
 import { validateScenario, upgradeScenario } from './scenario_io.js';
 import { createHud } from './hud.js';
+import * as THREE from 'three';
 import { startBoot } from './boot.js';
 import { speaker, setSound } from './sound.js';
 import { BAR, initScreen, setMonitor, monitor, keepCP437, placeTip, pixelate, legend, cycler, CH } from './ui.js';
@@ -16,8 +17,17 @@ import { createConsole } from './console.js';
 import { LAYERS as MAP_LAYERS } from './commands.js';
 import { findPlaces, trackPlace } from './tracker.js';
 import { cacheKey, load as cacheLoad, save as cacheSave } from './result_cache.js';
-import { latLonToXYZ } from './geo.js';
+import { latLonToXYZ, inFront } from './geo.js';
 import { callSign, zulu, fmt } from './feed.js';
+import { createLive, createTrafficLayer, createHazardLayer, closuresFrom, stormCells, wxLine, hazardName, inRing } from './live.js';
+import { chooseNight, drawNight, setNight, seedsOf, setSeeds } from './night.js';
+import { weatherHTML, airHTML, RAIN } from './world_panel.js';
+import { initWindows } from './windows.js';
+import { planEscorts, escortAt, escortEvents, escortSign } from './escort.js';
+import { nearTraffic } from './advisory.js';
+import { createRadio } from './radio.js';
+import { morningReport } from './report.js';
+import { createMarks } from './marks.js';
 import { LAYER_NAMES } from './sim/engine.js';
 import { PSF } from './sim/physics.js';
 import { fmtBig } from './units.js';
@@ -53,7 +63,7 @@ async function main() {
   initScreen(); keepCP437(document.body);
   setMonitor(new URLSearchParams(location.search).get('monitor') || localStorage.getItem('osn.monitor') || 'ega');
   booting = startBoot({ mode: new URLSearchParams(location.search).get('boot') });
-  if (booting.gate) { $('auth-text').textContent = 'TOP SECRET\n\nLOADING'; gate(true); }
+  if (booting.gate) { $('auth-text').textContent = 'TOP SECRET NOFORN\n\nLOADING'; gate(true); }
   const num = (x) => Number(x).toLocaleString('en-US');
   const FACT = { records: (d) => `${num(d.meta.count)} RECORDS  ${d.meta.zones.length - 1} TIME ZONES`, routes: ([a, b]) => `${num(a.cols.lat.length)} DELIVERY POINTS  ${num(b.cols.lat.length)} RELEASE LANE POINTS`,
     engine: (r) => `${r.sectors.length} SECTORS  ${r.totals.jets_scheduled} JETS  ${r.totals.tankers + (r.logistics?.supply.support_tankers || 0)} TANKERS  ${r.bases.length} BASES` };
@@ -61,7 +71,7 @@ async function main() {
   [sc, data, [routes3, routesLanes]] = await Promise.all([step('scenario', loadScenario().then((x) => { booting.scenario(x); return x; })), step('records', loadRecords()), step('routes', Promise.all([loadRoutes('routes'), loadRoutes('routes_lanes')]))]);
   routes = routes3;
   $('s-mult').value = sc.households.santa_visit_share_global_multiplier.value;
-  applyUrlRealism();
+  applyUrlRealism(); pickNight(); const primed = primeStorms();
   $('loading').textContent = 'Running the night...';
   await step('map', initGlobe());
   hud = createHud({
@@ -69,16 +79,19 @@ async function main() {
     fleet: () => fleetLayer, support: () => supportLayer, routes: () => routes, E: () => E,
     select: (s) => { selected = s; lastPick = null; showSelected(); }, selected: () => selected,
     simMin: () => simMin(), setSimMin: (m) => { live = false; simMs = Math.min(t1, Math.max(t0, Date.parse(data.meta.time_base_utc) + m * 60e3)); tick(); },
-    playing: () => playing, live: () => live,
+    extra: () => [...homeEvents(), ...escortEvents(escorts, E.reindeer?.points)], onFeed: (ev) => radio.call(ev),
+    playing: () => playing, live: () => live, traffic: () => (layerBox('airtraffic').checked ? realTraffic : []),
   });
   buildPages();
-  applyResult(await step('engine', engine('run', sc)));
+  applyResult(await step('engine', primed.then(() => engine('run', sc)).then(withActualWeather)));
+  startWorld();
   buildRealismControls();
   requestBreakdown().then(requestMonteCarlo);
   recompute();
   tick();
   $('loading').remove();
   const run = new URLSearchParams(location.search).get('play') !== '0';
+  renderSource();
   if (booting.gate) booting.finished.then(() => authorize(run)); // nothing of the program shows until both codes are in
   else if (liveWanted) goLive();
   document.querySelectorAll('select').forEach(cycler);
@@ -185,12 +198,118 @@ async function initGlobe() {
     lastFrame = now;
   });
   globe.onPick((p) => {
-    const hit = fleetLayer.pick(p.clientX, p.clientY, simMin()) || supportLayer?.pick(p.clientX, p.clientY);
+    const hit = fleetLayer.pick(p.clientX, p.clientY, simMin()) || supportLayer?.pick(p.clientX, p.clientY) || trafficLayer?.pick(p.clientX, p.clientY);
     if (hit) { selected = hit; lastPick = null; showSelected(); } else { selected = null; showCell({ ...p }); }
   });
   setPlaying(q.get('play') !== '0' && !booting.gate); // the clock waits for the launch authorization
   if (q.get('lat')) globe.flyTo(Number(q.get('lat')), Number(q.get('lon') || 0), Number(q.get('dist') || 3.2));
 }
+
+// ---- which night this is (night.js), and the real world (live.js)
+let night = null, standardSeeds = null, realTraffic = [], trafficLayer = null, hazardLayer = null, windows = null, actualNote = '';
+const world = createLive({ onChange: (name) => { if (name === 'traffic') plotTraffic(); if (name === 'rain' && world.st.rain) globe?.setRain(world.st.rain.levels); if (name === 'hazards' || name === 'alerts') plotHazards(); if (page === 13 || page === 14) renderWorld(); } });
+const query = (k) => new URLSearchParams(location.search).get(k);
+const isChristmas = () => { const d = new Date(Date.now() + nowShift); return d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25); };
+function pickNight() {
+  standardSeeds = seedsOf(sc);
+  let kept = 0; try { kept = booting.styleChange ? Number(sessionStorage.getItem('osn.night')) : 0; } catch { /* storage blocked */ }
+  night = chooseNight({ seed: Math.floor(Number(query('seed'))) || 0, christmas: isChristmas(), standard: query('boot') === '0', kept });
+  if (night.n) useNight(night.n);
+}
+// real storms go into the plan before the first run, so the tanker tracks start clear of them (not for the test night)
+async function primeStorms() {
+  if (query('live') === '0' || (night.mode === 'standard' && query('live') !== '1')) return;
+  await world.prime(); sc.events.tonight.storms_now = stormCells(world.st);
+}
+function useNight(n) { night = { mode: 'random', n }; setNight(sc, n); try { sessionStorage.setItem('osn.night', n); } catch { /* storage blocked */ } }
+// on Christmas: where the bases are is known after the first run, then their real weather decides which of them close
+async function withActualWeather(res) {
+  if (night.mode !== 'actual' || query('live') === '0') return res;
+  const year = new Date(Date.now() + nowShift).getUTCFullYear(), w = await world.weather(res.bases, { year });
+  if (!w?.places?.[0]?.hourly || world.st.error.weather) { actualNote = 'NO WEATHER DATA. STANDARD NIGHT'; return res; }
+  sc.events.tonight.actual = closuresFrom(w.places, res.bases, year);
+  actualNote = 'ACTUAL WEATHER';
+  return engine('run', sc);
+}
+// the long studies are about any night, not this one, so they keep the standard seeds and their saved results stay valid
+function studyScenario() {
+  const s = structuredClone(sc); if (s.events?.tonight) { delete s.events.tonight.actual; delete s.events.tonight.storms_now; }
+  if (night?.n && s.events.tonight.seed.value === night.n) setSeeds(s, standardSeeds);
+  return s;
+}
+function renderSource() { $('ev-source').textContent = sc.events.tonight.actual ? actualNote : night.n && sc.events.tonight.seed.value === night.n ? `NIGHT ${night.n}` : actualNote || 'STANDARD NIGHT'; }
+function startWorld() {
+  if (query('live') === '0') { world.st.error = Object.fromEntries(['weather', 'traffic', 'hazards', 'space', 'rain', 'alerts'].map((k) => [k, 'OFF'])); return; }
+  trafficLayer = createTrafficLayer(THREE, globe, inFront, 0x555555); trafficLayer.show(layerBox('airtraffic').checked);
+  hazardLayer = createHazardLayer(THREE, globe, (h) => (COLOR ? { TS: 0xffff55, TC: 0xff5555, VA: 0xff5555 }[h] || 0x55ffff : /TS|TC/.test(h) ? 0xffff55 : 0x555555)); hazardLayer.show(layerBox('hazards').checked);
+  if (world.st.rain) globe.setRain(world.st.rain.levels); // asked for before there was a globe
+  world.start(); if (!world.st.weather) world.weather(E.bases);
+  setInterval(() => { if (!document.hidden) plotTraffic(); if (page === 13 || page === 14) renderWorld(); }, 5000);
+}
+// ---- home, fighters, traffic advisories, radio, replay, wall display, morning report
+let home = (() => { try { return JSON.parse(localStorage.getItem('osn.home')); } catch { return null; } })(), homeR = null, escorts = [], marks = null, replay = null, wall = null, reported = false;
+const radio = createRadio({ bases: () => E?.bases || [] });
+function setHome(p) { home = p; try { if (p) localStorage.setItem('osn.home', JSON.stringify(p)); else localStorage.removeItem('osn.home'); } catch { /* storage blocked */ } hud.setNight(E, fleetLayer); renderEvents(); renderTrack(); renderHome(simMin()); }
+function homeEvents() {
+  escorts = planEscorts(E); reported = false; advised.clear();
+  homeR = home && result ? trackPlace(home, { data, homes: result.homes, routes, E }) : null; if (!homeR) return [];
+  const target = { kind: 'point', lat: home.lat, lon: home.lon }, name = home.name.toUpperCase();
+  if (homeR.t == null) return [{ t: homeR.close, level: 'warning', kind: 'home', text: `HOME ${name} MISSED`, target }];
+  return [{ t: homeR.t - 10, level: 'caution', kind: 'home', text: `HOME ${name}: ${homeR.who} 10 MIN OUT`, target }, { t: homeR.t, level: 'info', kind: 'home', text: `HOME ${name} DELIVERED, ${homeR.who}`, target }];
+}
+const clockDiff = (d) => { const x = Math.max(0, Math.floor(Math.abs(d) * 60)); return `${pad2(Math.floor(x / 3600))}:${pad2(Math.floor(x / 60) % 60)}:${pad2(x % 60)}`; };
+function renderHome(t) {
+  const el = $('home-line'); el.hidden = !homeR;
+  if (homeR) el.textContent = `HOME ${home.name.toUpperCase().slice(0, 16)}  ${homeR.t == null ? 'MISSED' : homeR.t > t ? `${homeR.who}  T-${clockDiff(homeR.t - t)}` : `DELIVERED ${zulu(E.time_base_utc, homeR.t).slice(7)}`}`;
+  marks ??= createMarks(THREE, globe, inFront);
+  marks.set(homeR && home, fighters(t));
+}
+const fighters = (t) => escorts.map((e) => { const p = escortAt(e, E.reindeer.points, t); return p && { ...p, lon: p.lon + 0.6, label: escortSign(e).replace('HUNTER ', 'H') }; }).filter(Boolean);
+// one advisory for each tanker and aircraft; too fast a clock would only make false ones
+const advised = new Set();
+function advise(t) {
+  if (!playing || speed > 1000 || !realTraffic.length) return;
+  const P = fleetLayer.positions.tankers, air = fleetLayer.tankers.flatMap((k, i) => { const p = P.slice(i * 3, i * 3 + 3), n = Math.hypot(...p); if (n < 0.5) return []; return [{ id: k.id, lat: (Math.asin(p[1] / n) * 180) / Math.PI, lon: (Math.atan2(-p[2], p[0]) * 180) / Math.PI }]; });
+  for (const h of nearTraffic(air, realTraffic)) { const key = `${h.id}|${h.x.a[0]}`; if (advised.has(key)) continue; advised.add(key); hud.note({ t, level: 'caution', kind: 'traffic', text: `TRAFFIC ${callSign.tanker(h.id)}, ${h.x.a[0] || 'CIVIL'} ${(h.km / 1.852).toFixed(0)} NM, ${Math.round(h.m / 30.48) * 100} FT`, target: { kind: 'tanker', id: h.id } }); }
+}
+function startReplay() {
+  const a = Math.min(...E.sectors.map((x) => x.t_depart)), b = hud.ledger().tLast + 5, ms = (m) => Date.parse(data.meta.time_base_utc) + m * 6e4;
+  setPage(1); live = false; simMs = ms(a); setSpeed(b - a); replay = { end: b }; setPlaying(true); // b - a minutes in 60 seconds
+}
+function endReplay() { replay = null; setPlaying(false); setSpeed(val(sc, 'globe.default_speed')); setPage(15); }
+function startWall() {
+  if (wall) return; const order = [1, 11, 13, 14, 12]; let k = 0; const was = page;
+  con?.close(); document.body.classList.add('wall'); setPage(order[0]); document.documentElement.requestFullscreen?.().catch(() => {});
+  let lock = null; navigator.wakeLock?.request('screen').then((l) => { lock = l; if (!wall) l.release(); }).catch(() => {});
+  const timer = setInterval(() => { k = (k + 1) % order.length; setPage(order[k]); }, 20000), from = performance.now();
+  const end = (e) => { if (performance.now() - from < 500) return; e.preventDefault(); e.stopPropagation(); clearInterval(timer); wall = null; for (const n of ['keydown', 'pointerdown']) removeEventListener(n, end, true); document.body.classList.remove('wall'); if (document.fullscreenElement) document.exitFullscreen(); lock?.release(); setPage(was); dispatchEvent(new Event('resize')); };
+  wall = { timer }; for (const n of ['keydown', 'pointerdown']) addEventListener(n, end, true); dispatchEvent(new Event('resize'));
+}
+function renderReport(t) {
+  const L = hud?.ledger(); if (!L) return;
+  if (t >= L.tLast && !reported) { reported = true; if (playing && !replay) hud.note({ t, level: 'info', kind: 'report', text: 'MORNING REPORT READY', target: null }); }
+  if (page !== 15) return;
+  const txt = morningReport(E, t, { delivered: L.deliveredBy(t), last: L.tLast, escorts, home: homeR && { name: home.name, t: homeR.t, who: homeR.who } }).join('\n'); if ($('report').textContent !== txt) $('report').textContent = txt;
+}
+function plotTraffic() { realTraffic = world.aircraft(); trafficLayer?.set(realTraffic); }
+function plotHazards() { hazardLayer?.set(world.hazards(), (world.st.alerts?.alerts || []).filter((x) => x.type === 'TC')); }
+let worldShown = '';
+function renderWorld() {
+  const el = $(page === 14 ? 'air' : 'world'), d = globe.camera.position.clone().normalize(), ax = [0, 90].map((o) => latLonToXYZ(0, o, 1)), dot = (q) => d.x * q[0] + d.z * q[2];
+  const h = page === 14 ? airHTML(world, E?.bases || [], realTraffic, { lat: (Math.asin(d.y) * 180) / Math.PI, lon: (Math.atan2(dot(ax[1]), dot(ax[0])) * 180) / Math.PI }) : weatherHTML(world, E?.bases || []);
+  if (worldShown !== h || !el.innerHTML) { worldShown = h; el.innerHTML = h; } headline();
+}
+// a line in these tables: go to that place or aircraft
+function flyRow(e) {
+  const tr = e.target.closest('tr[data-fly], tr[data-ac]'); if (!tr) return;
+  if (tr.dataset.ac) { const x = realTraffic.find((o) => `${o.a[0]}|${o.a[6]}` === tr.dataset.ac); if (!x) return; selected = { kind: 'traffic', obj: x }; lastPick = null; showSelected(); hud.flyDir(latLonDir(x), 1.7); return; }
+  const [lat, lon] = tr.dataset.fly.split(',').map(Number); hud.flyDir(latLonDir({ lat, lon }), 2.2);
+}
+function showTraffic({ a }) {
+  const now = world.aircraft().find((x) => x.a[0] === a[0] && x.a[6] === a[6]) || { a, lat: a[1], lon: a[2] };
+  return card(esc(a[0] || 'NO CALL SIGN'), 'CIVIL TRAFFIC, ACTUAL', [['REGISTRY', esc(a[6].toUpperCase())], ['POS', pos1(now)], ['ALT', `${fmtBig(now.a[3] / 0.3048)} FT`], ['SPEED', `${Math.round(now.a[4] / 0.514444)} KT`], ['TRACK', String(now.a[5]).padStart(3, '0')], ['REPORTED', `${new Date(now.a[7] * 1000).toISOString().slice(11, 16)}Z`]]);
+}
+const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // ---- 24-25 December: the clock follows the real one, until someone moves, stops or speeds it up. LIVE goes back to it.
 // ?now=2026-12-25T01:00Z pretends that the page was opened at that moment.
@@ -209,9 +328,9 @@ function goLive() {
   const ms = liveNow(); if (ms === null) return false;
   followReal(ms); setSpeed(1); setPlaying(true); live = true; tick(); return true;
 }
-function setSpeed(v) { if (v !== 1) live = false; speed = v; $('speeds').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v))); }
+function setSpeed(v) { if (v !== 1) live = false; replay = null; speed = v; $('speeds').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === v))); }
 function setPlaying(on) {
-  if (!on) live = false;
+  if (!on) { live = false; if (replay) { replay = null; setSpeed(val(sc, 'globe.default_speed')); } }
   if (on && simMs >= t1) simMs = t0;
   playing = on;
   $('play').textContent = on ? '║' : '►'; // code page 437 glyphs
@@ -235,7 +354,8 @@ function tick() {
   if (now - lastPanel < 100) return;
   lastPanel = now;
   board?.tick(); renderTraffic();
-  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin);
+  renderEventsNow(tMin); renderTrackNow(tMin); headline(); markClosed(tMin); renderHome(tMin); advise(tMin); renderReport(tMin);
+  if (replay && tMin >= replay.end) endReplay();
   renderRoutesNow(tMin, rs);
   renderDashboardNow(tMin);
   if (ss && $('d-support')) { $('d-support').textContent = ss.e25 + ss.rq24; $('d-support-sub').textContent = `${ss.e25} E-25, ${ss.rq24} RQ-24`; }
@@ -321,7 +441,7 @@ function showCell(pick) {
     rows.push(['AREA', [...cts].map((c) => countries[c].name).join(', ').toUpperCase()], ['HOMES', fmtBig(homes)], ['CHILDREN', fmtBig(kids)], ['PEOPLE', fmtBig(pop)]);
     for (const z of tzs) { const zi = zones[z]; rows.push(['WINDOW', `${span(zi.start, zi.end)} ${tMin < zi.start ? 'PENDING' : tMin < zi.end ? '<b>OPEN</b>' : 'CLOSED'}`]); }
   }
-  el.innerHTML = card(`${Math.abs(lat).toFixed(2)}${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}${lon >= 0 ? 'E' : 'W'}`, '', [...rows, ['LOCAL', `${lc.text} (${fmtOffset(off)})`]]);
+  el.innerHTML = card(`${Math.abs(lat).toFixed(2)}${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}${lon >= 0 ? 'E' : 'W'}`, '', [...rows, world.st.rain && ['RAIN', RAIN[world.rainAt(lat, lon)]], ...world.hazards().filter((h) => inRing(h.ring, lon, lat)).slice(0, 3).map((h) => ['HAZARD', `${esc(hazardName(h.hazard))}${h.top_ft ? ` TO FL${Math.round(h.top_ft / 100)}` : ''}`]), ['LOCAL', `${lc.text} (${fmtOffset(off)})`]]);
 }
 
 function utcLabel(min) {
@@ -333,13 +453,13 @@ function utcLabel(min) {
 function renderTiles() {
   const s = data.summary, w = s.window;
   $('t-homes').textContent = fmtBig(result.total);
-  $('t-homes-sub').textContent = `default scenario: ${fmtBig(s.homes_to_visit)}`;
+  $('t-homes-sub').textContent = `default ${fmtBig(s.homes_to_visit)}`;
   $('t-kids').textContent = fmtBig(s.children_under_18);
   $('t-kids-sub').textContent = `${(100 * s.children_under_18 / s.population).toFixed(1)}% of people`;
   $('t-window').textContent = `${w.hours_populated.toFixed(0)} h`;
   $('t-window-sub').textContent = `${utcLabel(w.start_min)} to ${utcLabel(w.end_min)}`;
   $('t-pop').textContent = fmtBig(s.population);
-  $('t-pop-sub').textContent = `${s.cells_with_people.toLocaleString('en-US')} populated cells`;
+  $('t-pop-sub').textContent = `${s.cells_with_people.toLocaleString('en-US')} cells`;
 }
 
 function offsetRows() {
@@ -419,11 +539,7 @@ function renderTopCountries() {
 
 function renderHandChecks() {
   const h = [...data.summary.hand_checks, ...routes3.info.hand_checks, ...fleetHandChecks(), ...realismHandChecks(), ...supportHandChecks(), ...(E.logistics ? logisticsHandChecks(E, sc, val, fmtBig) : [])];
-  if (!h) return;
-  $('hand-checks').innerHTML = `<div class="hand">
-    <div class="h">Quantity</div><div class="h">Hand calc</div><div class="h">Simulation</div>
-    ${h.map((r) => `<div>${r.name}</div><div>${r.hand_text}</div><div>${r.sim_text}</div><div class="note">${r.how} · difference ${r.diff_pct.toFixed(1)}%</div>`).join('')}
-  </div>`;
+  $('hand-checks').innerHTML = `<table><thead><tr><th>Quantity</th><th>Hand</th><th>Sim</th><th>Diff</th></tr></thead><tbody>${h.map((x) => `<tr><td>${x.name}</td><td>${x.hand_text}</td><td>${x.sim_text}</td><td>${x.diff_pct.toFixed(1)}%</td></tr>`).join('')}</tbody></table>`;
 }
 
 function renderChecks() {
@@ -433,11 +549,11 @@ function renderChecks() {
   const res = checkStage1(data, result, expected);
   const s1 = data.summary;
   const items = [
-    [res.ok, res.ok ? 'Every home is counted exactly once (records = cells = zones), every zone window has the configured length' : res.issues.join('; ')],
+    [res.ok, res.ok ? 'Homes counted once' : res.issues.join('; ')],
     [s1.unassigned_country_population / s1.population < 0.001,
-      `Population not matched to a country: ${fmtBig(s1.unassigned_country_population)} (${(100 * s1.unassigned_country_population / s1.population).toFixed(3)}%)`],
+      `Population without a country: ${(100 * s1.unassigned_country_population / s1.population).toFixed(3)}%`],
     [s1.dst_changes_inside_window.length === 0,
-      s1.dst_changes_inside_window.length ? `DST change inside the night: ${s1.dst_changes_inside_window.join(', ')}` : 'No zone changes its UTC offset during the night'],
+      s1.dst_changes_inside_window.length ? `DST changes: ${s1.dst_changes_inside_window.join(', ')}` : 'DST changes: 0'],
     ...routeChecks(),
     ...fleetChecks(),
     ...supportChecks(),
@@ -464,41 +580,32 @@ function axisLabel(v) {
 function fmtKm(km) { return `${fmtBig(km)} km (${fmtBig(km / 1.609344)} mi)`; }
 
 function routeChecks() {
-  const c = routes3.info.checks;
-  const total = fleetLayer.deliveredBy(Infinity), missed = fleetLayer.missedHomes();
-  const lastEnd = Math.max(...routes3.info.groups.map((g) => g.end));
+  const c = routes3.info.checks, total = fleetLayer.deliveredBy(Infinity), missed = fleetLayer.missedHomes(), lastEnd = Math.max(...routes3.info.groups.map((g) => g.end));
   return [
-    [c.every_cluster_visited_once && c.every_record_in_a_cluster,
-      `Every cluster is on exactly one jet's route; every grid record belongs to a cluster (${routes3.info.clusters.toLocaleString('en-US')} clusters${E.route_variant === 'lanes' ? `; ${routesLanes.info.clusters.toLocaleString('en-US')} release-lane clusters flown tonight` : ''})`],
-    [Math.abs(total + missed - result.total) / result.total < 1e-4,
-      `Every home is counted exactly once: ${fmtBig(total)} delivered + ${fmtBig(missed)} missed = ${fmtBig(total + missed)} vs ${fmtBig(result.total)} to visit`],
-    [E.checks.visits_outside_window === 0 && fleetLayer.deliveredBy(lastEnd) >= total * (1 - 1e-6),
-      `No present lands outside its home's local window, with refueling stops, glide time and spares included (${E.checks.visits_outside_window} outside)`],
-    [missed === 0, missed === 0 ? `Every home gets its delivery tonight${E.layers.spares ? `, despite ${E.totals.failures} in-flight failures` : ''}`
-      : `${fmtBig(missed)} homes (${(100 * missed / result.total).toFixed(3)}%) miss their window after ${E.totals.failures} in-flight failures: no spare could reach them in time`],
-    [c.max_sector_km <= c.sector_cap_km + 1e-6,
-      `Every sector fits its window: longest ${fmtBig(c.max_sector_km)} km ≤ ${fmtBig(c.sector_cap_km)} km (TAS × 7 h)`],
-    E.turn_check.priced
-      ? ['warn', `${(100 * E.turn_check.share).toFixed(0)}% of release-lane turns need a wider loop than the gliders' spare reach allows (2 g turn radius ${fmtBig(E.turn_check.radius_km)} km); the loops are flown and add ${fmtBig(E.turn_check.extra_km)} km to the route`]
-      : ['warn', `${(100 * E.turn_check.share).toFixed(0)}% of route turns are tighter than a ${val(sc, 'fleet.sr72s.max_load_factor_g')} g turn at Mach ${val(sc, 'fleet.sr72s.cruise_mach')} (radius ${fmtBig(E.turn_check.radius_km)} km). Without present release this route is a geometric lower bound; turn the present-release layer on to fly lanes with priced turns.`],
+    [c.every_cluster_visited_once && c.every_record_in_a_cluster, `Clusters visited once: ${routes3.info.clusters.toLocaleString('en-US')}`],
+    [Math.abs(total + missed - result.total) / result.total < 1e-4, `Homes delivered + missed: ${fmtBig(total + missed)} of ${fmtBig(result.total)}`],
+    [E.checks.visits_outside_window === 0 && fleetLayer.deliveredBy(lastEnd) >= total * (1 - 1e-6), `Outside window: ${E.checks.visits_outside_window}`],
+    [missed === 0, `Homes missed: ${fmtBig(missed)}, failures ${E.totals.failures}`],
+    [c.max_sector_km <= c.sector_cap_km + 1e-6, `Longest sector: ${fmtBig(c.max_sector_km)} of ${fmtBig(c.sector_cap_km)} km`],
+    ['warn', `Tight turns: ${(100 * E.turn_check.share).toFixed(0)}%${E.turn_check.priced ? `, +${fmtBig(E.turn_check.extra_km)} km flown` : ', not priced'}`],
   ];
 }
 
 function renderRoutes() {
   const r = routes3.info, e = r.estimates;
   $('r-fleet').textContent = r.fleet_dedicated;
-  $('r-fleet-sub').textContent = `${r.fleet_reuse} if jets move on to later zones`;
+  $('r-fleet-sub').textContent = `${r.fleet_reuse} reused`;
   $('r-km').textContent = `${(r.route_km / 1e6).toFixed(2)} M km`;
   $('r-km-sub').textContent = `${fmtBig(r.route_km / 1.609344)} mi · ${r.jet_hours.toFixed(0)} jet-hours`;
   $('r-compare').innerHTML = `<table><thead><tr><th>Route</th><th>Length</th><th>vs even</th></tr></thead><tbody>
-    <tr><td>Every roof, homes spread evenly (the brief's estimate)</td><td>${fmtKm(e.even_km)}</td><td>1×</td></tr>
-    <tr><td>Every roof, real population data</td><td>${fmtKm(e.rooftop_real_km)}</td><td>${(e.rooftop_real_km / e.even_km).toFixed(2)}×</td></tr>
-    <tr><td>Jets, one release point per ${r.cluster_deg}° cluster</td><td>${fmtKm(r.route_km)}</td><td>${(r.route_km / e.even_km).toFixed(3)}×</td></tr>
+    <tr><td>Every roof, even</td><td>${fmtKm(e.even_km)}</td><td>1×</td></tr>
+    <tr><td>Every roof, actual</td><td>${fmtKm(e.rooftop_real_km)}</td><td>${(e.rooftop_real_km / e.even_km).toFixed(2)}×</td></tr>
+    <tr><td>Jets</td><td>${fmtKm(r.route_km)}</td><td>${(r.route_km / e.even_km).toFixed(3)}×</td></tr>
   </tbody></table>`;
   $('r-fleet-detail').innerHTML = `<table><tbody>
-    <tr><td>Dedicated: one jet per sector</td><td>${r.fleet_dedicated}</td></tr>
-    <tr><td>Reuse: a jet that finishes starts a later sector (instant repositioning)</td><td>${r.fleet_reuse}</td></tr>
-    <tr><td>Floor: jet-hours spread evenly over each window</td><td>${r.fleet_fluid}</td></tr>
+    <tr><td>One jet per sector</td><td>${r.fleet_dedicated}</td></tr>
+    <tr><td>Reused</td><td>${r.fleet_reuse}</td></tr>
+    <tr><td>Floor</td><td>${r.fleet_fluid}</td></tr>
   </tbody></table>`;
   $('r-sens').innerHTML = `<table><thead><tr><th>Cluster size</th><th>Clusters</th><th>Route</th><th>Jets</th><th>Reuse</th></tr></thead><tbody>${r.sensitivity
     .map((x) => `<tr${x.cluster_deg === r.cluster_deg ? ' class="current"' : ''}><td>${x.cluster_deg}° (~${Math.round(x.cluster_deg * 111)} km)</td><td>${fmtBig(x.clusters)}</td><td>${(x.route_km / 1e6).toFixed(2)} M km</td><td>${x.fleet_dedicated}</td><td>${x.fleet_reuse}</td></tr>`)
@@ -538,6 +645,7 @@ function showSelected() {
   const { kind, obj } = selected, t = simMin(), el = $('cell-info'), B = E.bases;
   el.hidden = false;
   if (kind === 'spare') { el.innerHTML = showSpare(obj, t); return; }
+  if (kind === 'traffic') { el.innerHTML = showTraffic(obj); return; }
   if (['e25', 'rq24', 'tinsel', 'hh28'].includes(kind)) { el.innerHTML = showSupport(kind, obj, t); return; }
   if (kind === 'reindeer') { el.innerHTML = card('SLEIGH 01', 'CEREMONIAL', [['STATUS', 'AIRBORNE'], ['TEAM', `${E.reindeer.team} REINDEER`], ['ROUTE', `${fmtBig(E.reindeer.km)} KM`]]); return; }
   if (kind === 'jet') {
@@ -550,7 +658,7 @@ function showSelected() {
     el.innerHTML = card(callSign.tanker(obj.id), 'KC-25', [['STATUS', brief(st.it)], so && ['SORTIE', `${so.hours.toFixed(1)} H, ${so.contacts} CONTACT${so.contacts === 1 ? '' : 'S'}`], so && ['OFFLOAD', tons(so.transferred)], ['TONIGHT', `${st.sorties} SORTIE${st.sorties === 1 ? '' : 'S'}`], ['HOME', B[obj.home].code]]);
   } else {
     const b = obj, shut = (E.closures || []).find((c) => c.base === b.id && t >= c.t0 && t < c.t1);
-    el.innerHTML = card(b.code, b.hq ? 'NORTH POLE' : b.country.toUpperCase(), [['STATUS', shut ? `<span class="lvl-warning">CLOSED TO ${zulu(E.time_base_utc, shut.t1).slice(7)}</span>` : 'OPEN'], ['POS', pos1(b)], ...baseNow(b.id, t),
+    el.innerHTML = card(b.code, b.hq ? 'NORTH POLE' : b.country.toUpperCase(), [['STATUS', shut ? `<span class="lvl-warning">CLOSED TO ${zulu(E.time_base_utc, shut.t1).slice(7)}</span>` : 'OPEN'], ['POS', pos1(b)], world.at(b.code) && ['WX NOW', wxLine(world.at(b.code).now)], world.st.rain && world.rainAt(b.lat, b.lon) > 0 && ['RAIN', RAIN[world.rainAt(b.lat, b.lon)]], ...baseNow(b.id, t),
       ['JETS', `${b.jets_based} BASED, ${b.departures} DEP, ${b.arrivals} ARR`], ['TANKERS', `${b.tankers_based} BASED, ${b.tanker_sorties} SORTIES`]]);
   }
 }
@@ -623,6 +731,8 @@ function applyLayer(cb) {
   else if (['jets', 'tankers', 'bases', 'reindeer'].includes(cb.name)) fleetLayer?.setVisible(cb.name, cb.checked);
   else if (cb.name === 'basefuel') { baseFuelOn = cb.checked; if (!cb.checked) fleetLayer?.setBaseColors(null); lastFuelK = -1; }
   else if (['e25', 'rq24', 'tinsel', 'hh28'].includes(cb.name)) supportLayer?.setVisible(cb.name, cb.checked);
+  else if (cb.name === 'airtraffic') trafficLayer?.show(cb.checked);
+  else if (cb.name === 'hazards') hazardLayer?.show(cb.checked);
   else globe.setLayer(cb.name, cb.checked);
   if (cb.name === 'heat') $('legend').hidden = !cb.checked;
 }
@@ -638,21 +748,11 @@ function applyResult(res) {
   supportLayer = createSupportLayer(globe, E);
   document.querySelectorAll('#layers input').forEach(applyLayer);
   selected = null; closedKey = null;
+  if (world.started && E.bases.some((b) => !world.at(b.code))) world.weather(E.bases);
   if (result) { fleetLayer.setHomes(result.homes); renderFleet(); renderRealism(); renderSupport(); renderLogisticsPanel(); renderMission(); renderHandChecks(); renderChecks(); hud?.setNight(E, fleetLayer); renderEvents(); renderTrack(); lastPanel = 0; tick(); }
 }
 
 // ---------------- Stage 5: realism layers
-const LAYER_HELP = {
-  present_release: 'Guided gliders released from 24 km; the jet flies 1° release lanes',
-  sonic_boom: 'Boom on the ground (Carlson method)',
-  heat: 'Mach 6 skin heating; cool-down before turnaround',
-  crew: 'Elf duty limit, crews swap at bases',
-  refuel: 'Finite fuel, refuel cycles and KC-25 tankers. Off = unlimited fuel',
-  weather: 'GFS forecast winds; storms and turbulence on tanker tracks',
-  airspace: 'Levels by direction, separation, tankers clear of airline routes',
-  spares: 'Spare aircraft and seeded in-flight failures',
-  reindeer: 'The original sleigh, tracked but not delivering',
-};
 function applyUrlRealism() {
   const q = new URLSearchParams(location.search);
   if (q.has('realism')) {
@@ -664,18 +764,18 @@ function applyUrlRealism() {
 function buildRealismControls() {
   const el = $('realism-controls');
   el.innerHTML = sc.layers.order.value.map((L, i) => `<label class="layer-toggle"><input type="checkbox" name="${L}" ${sc.layers[L].enabled.value ? 'checked' : ''}>
-    <span><b>${i + 2}. ${LAYER_NAMES[L]}</b><br><span class="muted">${LAYER_HELP[L]}</span></span></label>`).join('')
+    <span><b>${i + 2}. ${LAYER_NAMES[L]}</b></span></label>`).join('')
     + `<label class="boom-mode">Sonic boom option <select id="boom-mode"><option value="slow">(b) slow down over populated areas</option><option value="magic">(a) boom suppressed</option></select></label>`;
   $('boom-mode').value = sc.layers.sonic_boom.mode.value;
   let timer = null;
   const rerun = (alsoBreakdown) => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      $('realism-status').textContent = 'Running the night with these layers...';
+      $('realism-status').textContent = 'RUNNING';
       const t = performance.now();
       const res = await engine('run', sc);
       applyResult(res);
-      $('realism-status').textContent = `Night re-simulated in ${((performance.now() - t) / 1000).toFixed(1)} s`;
+      $('realism-status').textContent = `DONE`;
       if (alsoBreakdown) requestBreakdown().then(requestMonteCarlo); else requestMonteCarlo();
     }, 150);
   };
@@ -683,9 +783,9 @@ function buildRealismControls() {
   $('boom-mode').addEventListener('change', (e) => { sc.layers.sonic_boom.mode.value = e.target.value; rerun(true); });
 }
 async function requestBreakdown() {
-  $('bd-status').textContent = 'Adding the layers one at a time...';
-  const key = await cacheKey('bd', sc, data.summary), hit = cacheLoad(key);
-  breakdown = hit || await engine('breakdown', sc, (k, n) => { $('bd-status').textContent = `Adding the layers one at a time... ${k} of ${n} runs`; });
+  $('bd-status').textContent = 'RUNNING';
+  const key = await cacheKey('bd', studyScenario(), data.summary), hit = cacheLoad(key);
+  breakdown = hit || await engine('breakdown', studyScenario(), (k, n) => { $('bd-status').textContent = `RUNNING ${k} OF ${n}`; });
   if (!hit) cacheSave('bd', key, breakdown);
   $('bd-status').textContent = '';
   renderBreakdown();
@@ -724,54 +824,34 @@ function renderBreakdown() {
     n.addEventListener('mousemove', (e) => {
       const r = rows[n.dataset.i];
       tip.hidden = false;
-      tip.innerHTML = `<b>${n.dataset.i === '0' ? 'No layers' : r.name}</b><br>SR-72S ${r.jets} + ${r.jet_spares} spares<br>KC-25 ${r.tankers_total}<br>${r.sectors} sectors · ${r.jet_hours.toFixed(0)} jet-hours<br>${fmtBig(r.flight_elves)} flight elves${r.missed_homes ? `<br>${fmtBig(r.missed_homes)} homes missed` : ''}`;
+      tip.innerHTML = `<b>${n.dataset.i === '0' ? 'No layers' : r.name}</b><br>SR-72S ${r.jets} + ${r.jet_spares} spares<br>KC-25 ${r.tankers_total}<br>${r.sectors} sectors · ${r.jet_hours.toFixed(0)} jet-hours<br>${fmtBig(r.flight_elves)} aircrew${r.missed_homes ? `<br>${fmtBig(r.missed_homes)} homes missed` : ''}`;
       placeTip(tip, e);
     });
     n.addEventListener('mouseleave', () => { tip.hidden = true; });
   });
   const alt = breakdown.boom_alternative;
   const sgn = (v) => (v > 0 ? `+${v}` : v === 0 ? '0' : String(v));
-  $('bd-table').innerHTML = `<table><thead><tr><th>Layer added</th><th>SR-72S</th><th>Spares</th><th>KC-25</th><th>Change</th><th>Elves</th></tr></thead><tbody>${rows
-    .map((r, i) => `<tr><td>${i ? r.name : 'No layers (route and bases, unlimited fuel)'}</td><td>${r.jets}</td><td>${r.jet_spares}</td><td>${r.tankers_total}</td><td>${i ? sgn(r.jets_total + r.tankers_total - rows[i - 1].jets_total - rows[i - 1].tankers_total) : ''}</td><td>${fmtBig(r.flight_elves)}</td></tr>`).join('')}
-    <tr class="current"><td>All layers, sonic boom option ${alt.mode === 'magic' ? '(a) suppressed' : '(b) slow down'} instead</td><td>${alt.jets}</td><td>${alt.jet_spares}</td><td>${alt.tankers_total}</td><td></td><td>${fmtBig(alt.flight_elves)}</td></tr>
+  $('bd-table').innerHTML = `<table><thead><tr><th>Layer</th><th>SR-72S</th><th>Spares</th><th>KC-25</th><th>Change</th><th>Crew</th></tr></thead><tbody>${rows
+    .map((r, i) => `<tr><td>${i ? r.name : 'No layers'}</td><td>${r.jets}</td><td>${r.jet_spares}</td><td>${r.tankers_total}</td><td>${i ? sgn(r.jets_total + r.tankers_total - rows[i - 1].jets_total - rows[i - 1].tankers_total) : ''}</td><td>${fmtBig(r.flight_elves)}</td></tr>`).join('')}
+    <tr class="current"><td>All, boom ${alt.mode === 'magic' ? 'suppressed' : 'slowed'}</td><td>${alt.jets}</td><td>${alt.jet_spares}</td><td>${alt.tankers_total}</td><td></td><td>${fmtBig(alt.flight_elves)}</td></tr>
   </tbody></table>`;
-  const last = rows.at(-1);
-  $('bd-boom').innerHTML = `Sonic boom options with every other layer on: <b>(b) slow down</b> needs ${alt.mode === 'magic' ? last.jets_total : alt.jets_total} SR-72S and ${alt.mode === 'magic' ? last.tankers_total : alt.tankers_total} KC-25; <b>(a) magic suppression</b> needs ${alt.mode === 'magic' ? alt.jets_total : last.jets_total} SR-72S and ${alt.mode === 'magic' ? alt.tankers_total : last.tankers_total} KC-25 (spares included).`;
+  $('bd-boom').textContent = '';
 }
 
 function renderRealism() {
   const g = E.glider, b = E.boom, h = E.heat, c = E.crew, T = E.totals, on = E.layers;
-  const k = (x) => `${(x - 273.15).toFixed(0)} °C (${((x - 273.15) * 9 / 5 + 32).toFixed(0)} °F)`;
-  const row = (L, title, body) => `<div class="layer-card${on[L] ? '' : ' off'}"><div class="lc-head"><b>${title}</b><span class="badge">${on[L] ? 'on' : 'off'}</span></div>${body}</div>`;
-  const gl = g || null;
-  const sep = E.separation;
-  const tracksBad = E.tracks.filter((t) => t.storm || t.turbulence);
+  const kv = (L, title, rows) => `<div class="layer-card${on[L] ? '' : ' off'}"><div class="lc-head"><b>${title}</b><span class="badge">${on[L] ? 'on' : 'off'}</span></div>${on[L] ? `<table><tbody>${rows.map(([a, x]) => `<tr><td>${a}</td><td>${x}</td></tr>`).join('')}</tbody></table>` : ''}</div>`, deg = (x) => `${(x - 273.15).toFixed(0)} °C`;
+  const bad = E.tracks.filter((t) => t.storm || t.turbulence), mv = E.weather_moves || [];
   $('realism-detail').innerHTML = [
-    row('present_release', '2. Present release', gl
-      ? `Released at 24 km and Mach 6 (energy height ${fmtBig(gl.energy_height_m / 1000)} km), a glider covers ${fmtBig(gl.downrange_km)} km (${fmtBig(gl.downrange_km / 1.609)} mi) down-range in ${gl.flight_min.toFixed(1)} min:
-         ${fmtBig(gl.hypersonic_km)} km hypersonic (L/D ${val(sc, 'layers.present_release.hypersonic_lift_to_drag')}) in ${gl.hypersonic_min.toFixed(1)} min, then ${fmtBig(gl.subsonic_km)} km subsonic in ${gl.subsonic_min.toFixed(1)} min.
-         Cross-range ${fmtBig(gl.crossrange_km)} km, so jets fly ${val(sc, 'layers.present_release.lane_cluster_deg')}° release lanes (${routesLanes.info.clusters.toLocaleString('en-US')} lane clusters, ${(routesLanes.info.route_km / 1e6).toFixed(2)} M km before turns).
-         Presents land ${gl.flight_min.toFixed(0)} min after release, so jets release early. Doors fire at most ${fmtBig(val(sc, 'layers.present_release.release_rate_max_per_s'))} presents/s: jets linger ${fmtBig(T.release_dwell_min)} min in total over dense clusters. Wider turns add ${fmtBig(T.turn_extra_km)} km; ${E.checks.glide_outside_reach_nodes} clusters need a sidestep (${fmtBig(T.sidestep_km)} km).`
-      : 'Off: one release point per 0.5° cluster; full cluster coverage assumed (M2).'),
-    row('sonic_boom', '3. Sonic booms', `Carlson's simplified method (NASA TP-1122), shape factor ${b.ks.toFixed(3)} calibrated so the SR-71 at Mach 3 and 80,000 ft gives its measured 0.9 psf.
-      SR-72S at Mach 6 and 24 km: <b>${b.fast_pa.toFixed(0)} Pa (${b.fast_psf.toFixed(2)} psf)</b> on the ground, limit ${b.limit_pa} Pa (${(b.limit_pa / PSF).toFixed(2)} psf).
-      ${on.sonic_boom ? (sc.layers.sonic_boom.mode.value === 'slow'
-        ? `Option (b): over clusters with ≥ ${val(sc, 'layers.sonic_boom.populated_density_per_km2')} people/km², jets slow to Mach ${b.quiet_mach} at ${b.quiet_alt_m / 1000} km, below the Mach cutoff (${b.cutoff_mach.toFixed(2)}), so no boom reaches the ground. ${fmtBig(T.quiet_km)} km of route (${(100 * T.quiet_km / Math.max(1, T.route_km)).toFixed(0)}%) is flown boom-free.`
-        : 'Option (a): boom suppressed, no cost.') : 'Off: booms ignored.'}`),
-    row('heat', '4. Heat', `Stagnation ${k(h.stagnation_k)}, recovery ${k(h.recovery_k)} at the nose and leading edges. Acreage skin in radiative equilibrium: <b>${k(h.skin_equilibrium_k)}</b> (flat-plate heating ${h.h_w_m2k.toFixed(0)} W/m²K).
-      Inner structure soaks to ${k(h.soak_k)}, cools to ${k(h.at_landing_k)} in the landing glide, then needs <b>${h.cooldown_min.toFixed(0)} min</b> on the ground to reach ${k(h.safe_k)}. Turnaround ${T.jet_turnaround_min.toFixed(0)} min.`),
-    row('crew', '5. Crew limits', `${c.limited ? `Duty ≤ ${val(sc, 'layers.crew.duty_limit_h')} h including ${val(sc, 'layers.crew.preflight_min')} min preflight and ${val(sc, 'layers.crew.postflight_min')} min debrief; crews swap at bases.` : 'Off: no duty limit (crews counted anyway).'}
-      <b>${fmtBig(c.jet_crews)} jet crews (${fmtBig(c.jet_elves)} elves)</b>, ${fmtBig(c.tanker_crews)} tanker crews (${fmtBig(c.tanker_elves)} elves). Longest duty ${(c.longest_duty_min / 60).toFixed(1)} h, longest flight ${(c.longest_flight_min / 60).toFixed(1)} h.`),
-    row('refuel', '6. Refueling overhead', on.refuel ? `${T.refuels} refuels (${T.refuels_on_route} on route, ${T.refuels_post} to get home), ${t_(T.special_fuel_transferred_kg)} passed, ${(T.refuels * E.cycle.total_s / 3600).toFixed(0)} jet-hours away from the route. ${T.tanker_sorties} tanker sorties to ${T.tracks} tracks.` : 'Off: unlimited fuel, no tankers.'),
-    row('weather', '7. Weather', on.weather ? `GFS forecast winds for the night (Open-Meteo, 5° grid, 3-hourly). At 30 hPa the winds ${T.wind_minutes_saved >= 0 ? 'save' : 'cost'} ${Math.abs(T.wind_minutes_saved).toFixed(0)} jet-minutes in total over the night: Mach 6 is about 36× the wind speed.
-      ${tracksBad.length} of ${E.tracks.length} tanker tracks see turbulence or storms: ${tracksBad.slice(0, 6).map((t) => `${t.name} (${t.turbulence ? `shear ${t.maxShear.toFixed(1)} m/s/km` : ''}${t.storm ? ` CAPE ${t.maxCape.toFixed(0)}` : ''})`).join(', ')}${tracksBad.length > 6 ? '…' : ''}.` : 'Off: still air.'),
-    row('airspace', '8. Airspace', on.airspace ? `Eastbound at ${val(sc, 'layers.airspace.east_alt_m') / 1000} km, westbound at ${val(sc, 'layers.airspace.west_alt_m') / 1000} km. ${sep.conflict_pairs} pairs of jets came within ${sep.min_km} km on the same level; ${sep.levels_used} levels clear ${sep.conflict_pairs - sep.after_levels} of them (${sep.after_levels} left).
-      ${E.tracks_moved} tanker tracks moved clear of airline corridors; ${E.tracks_pulled} pulled in toward a base to stay in tanker reach.` : 'Off: one cruise level, no separation check.'),
-    row('spares', '9. Spares and maintenance', on.spares ? `${(100 * val(sc, 'layers.spares.spare_share')).toFixed(0)}% spares: ${T.jet_spares} SR-72S and ${T.tanker_spares} KC-25. Failure chance ${(100 * val(sc, 'layers.spares.failure_per_flight_hour')).toFixed(1)}% per flight hour (seed ${val(sc, 'layers.spares.seed')}):
-      <b>${T.failures} failures</b> tonight, ${T.spare_flights} spare sorties, ${T.spares_used} spares used. ${T.missed_homes > 0 ? `${fmtBig(T.missed_homes)} homes missed because a spare could not reach them in time.` : 'No homes missed.'}
-      So that a spare can always finish a failed jet's homes, each sector stops delivering early by the longest spare call-out along it
-      (${val(sc, 'layers.spares.spare_launch_min')} min to launch + take-off + transit from the nearest base + ${val(sc, 'layers.spares.reserve_margin_min')} min): on average ${(E.sectors.reduce((a, x) => a + (x.reserve_min || 0), 0) / Math.max(1, E.sectors.length)).toFixed(0)} min, longest ${Math.max(0, ...E.sectors.map((x) => x.reserve_min || 0)).toFixed(0)} min.` : 'Off: no spares, nothing breaks.'),
-    row('reindeer', '10. Reindeer', on.reindeer && E.reindeer ? `The original sleigh (${E.reindeer.team} reindeer, Rudolph leading) follows local midnight west on a seeded wander: ${fmtBig(E.reindeer.km)} km at ${fmtBig(E.reindeer.mean_kmh)} km/h on average. Magic; delivers nothing.` : 'Off.'),
+    kv('present_release', '2. Release', g ? [['Glide', `${fmtBig(g.downrange_km)} km, ${g.flight_min.toFixed(0)} min`], ['Cross-range', `${fmtBig(g.crossrange_km)} km`], ['Turns', `+${fmtBig(T.turn_extra_km)} km`]] : []),
+    kv('sonic_boom', '3. Sonic boom', [['On ground', `${b.fast_pa.toFixed(0)} Pa`], ['Limit', `${b.limit_pa} Pa`], ['Quiet route', `${(100 * T.quiet_km / Math.max(1, T.route_km)).toFixed(0)}%`]]),
+    kv('heat', '4. Heat', [['Stagnation', deg(h.stagnation_k)], ['Skin', deg(h.skin_equilibrium_k)], ['Cool-down', `${h.cooldown_min.toFixed(0)} min`]]),
+    kv('crew', '5. Crews', [['Jet', fmtBig(c.jet_crews)], ['Tanker', fmtBig(c.tanker_crews)], ['Longest duty', `${(c.longest_duty_min / 60).toFixed(1)} h`]]),
+    kv('refuel', '6. Refuel', [['Refuels', T.refuels], ['Transferred', t_(T.special_fuel_transferred_kg)], ['Tanker sorties', T.tanker_sorties], ['Tracks', T.tracks]]),
+    kv('weather', '7. Weather', [['Wind', `${T.wind_minutes_saved >= 0 ? '-' : '+'}${Math.abs(T.wind_minutes_saved).toFixed(0)} jet min`], ['Rough tracks', `${bad.length} of ${E.tracks.length}`], ['Moved for storms', mv.filter((m) => m.clear).length], ['Could not move', mv.filter((m) => !m.clear).length]]),
+    kv('airspace', '8. Airspace', E.separation ? [['East / west', `${val(sc, 'layers.airspace.east_alt_m') / 1000} / ${val(sc, 'layers.airspace.west_alt_m') / 1000} km`], ['Conflicts', `${E.separation.conflict_pairs}, ${E.separation.after_levels} left`], ['Tracks off airways', E.tracks_moved]] : []),
+    kv('spares', '9. Spares', [['Held', `${T.jet_spares} SR-72S, ${T.tanker_spares} KC-25`], ['Failures', T.failures], ['Used', T.spares_used], ['Homes missed', fmtBig(T.missed_homes || 0)]]),
+    kv('reindeer', '10. Sleigh 01', E.reindeer ? [['Route', `${fmtBig(E.reindeer.km)} km`], ['Speed', `${fmtBig(E.reindeer.mean_kmh)} km/h`]] : []),
   ].join('');
 }
 
@@ -795,27 +875,26 @@ function renderFleet() {
   const per = T.sectors ? T.refuels / T.sectors : 0;
   $('f-refuels-sub').textContent = `${per.toFixed(1)} per sector`;
   const mi = (x) => (x / 60).toFixed(1);
-  $('f-cycle').innerHTML = `<table><thead><tr><th>One refuel at Mach 6</th><th>Time</th><th>Distance</th><th>Fuel</th></tr></thead><tbody>
-    <tr><td>Glide down, Mach 6 → 0.8, 24 → 7.6 km</td><td>${mi(c.descent_s)} min</td><td>${fmtBig(c.descent_km)} km</td><td>${t_(c.descent_kg)}</td></tr>
-    <tr><td>Join the tanker</td><td>${mi(c.join_s)} min</td><td>—</td><td>${t_(c.join_kg)}</td></tr>
-    <tr><td>On the boom (takes ${t_(c.transfer_kg)})</td><td>${mi(c.contact_s)} min</td><td>—</td><td>${t_(c.contact_kg)}</td></tr>
-    <tr><td>Climb and accelerate back to Mach 6</td><td>${mi(c.climb_s)} min</td><td>${fmtBig(c.climb_km)} km</td><td>${t_(c.climb_kg)}</td></tr>
-    <tr class="current"><td>Total excursion</td><td>${mi(c.total_s)} min</td><td></td><td>${t_(c.burn_kg)}</td></tr>
-  </tbody></table>
-  <p class="hint">Cruise burn ${t_(p.burn_kg_h)}/h (${fmtBig(p.burn_kg_h / 0.45359237)} lb/h) at ${fmtBig(p.tas_ms * 3.6)} km/h. Each refill buys ${mi(c.cruise_between_s)} min of Mach 6 delivery for ${mi(c.total_s)} min away from it.${E.quiet_mode >= 0 ? ` Boom-free cruise (Mach ${E.models[E.quiet_mode].mach}): ${t_(E.models[E.quiet_mode].burn_kg_h)}/h at ${fmtBig(E.models[E.quiet_mode].tas_ms * 3.6)} km/h.` : ''}</p>`;
+  $('f-cycle').innerHTML = `<table><thead><tr><th>Refuel</th><th>Time</th><th>Distance</th><th>Fuel</th></tr></thead><tbody>
+    <tr><td>Descend</td><td>${mi(c.descent_s)} min</td><td>${fmtBig(c.descent_km)} km</td><td>${t_(c.descent_kg)}</td></tr>
+    <tr><td>Join</td><td>${mi(c.join_s)} min</td><td>—</td><td>${t_(c.join_kg)}</td></tr>
+    <tr><td>Boom, ${t_(c.transfer_kg)}</td><td>${mi(c.contact_s)} min</td><td>—</td><td>${t_(c.contact_kg)}</td></tr>
+    <tr><td>Climb</td><td>${mi(c.climb_s)} min</td><td>${fmtBig(c.climb_km)} km</td><td>${t_(c.climb_kg)}</td></tr>
+    <tr class="current"><td>Total</td><td>${mi(c.total_s)} min</td><td></td><td>${t_(c.burn_kg)}</td></tr>
+  </tbody></table>`;
   $('f-fuel').innerHTML = `<table><thead><tr><th>Fuel tonight</th><th>Mass</th><th>US gallons</th></tr></thead><tbody>
-    <tr><td>Special fuel loaded at bases (SR-72S)</td><td>${t_(T.special_fuel_loaded_kg)}</td><td>${gal(T.special_fuel_loaded_kg)}</td></tr>
-    <tr><td>Special fuel passed by tankers</td><td>${t_(T.special_fuel_transferred_kg)}</td><td>${gal(T.special_fuel_transferred_kg)}</td></tr>
-    <tr><td>Special fuel burned (incl. ${T.jet_ferries} repositioning flights: ${t_(T.jet_ferry_fuel_kg)})</td><td>${t_(T.special_fuel_burned_kg + T.jet_ferry_fuel_kg)}</td><td>${gal(T.special_fuel_burned_kg + T.jet_ferry_fuel_kg)}</td></tr>
-    <tr><td>Regular jet fuel burned by tankers (incl. repositioning)</td><td>${t_(T.jet_fuel_tankers_kg + T.tanker_ferry_fuel_kg)}</td><td>${gal(T.jet_fuel_tankers_kg + T.tanker_ferry_fuel_kg)}</td></tr>
+    <tr><td>Special, loaded</td><td>${t_(T.special_fuel_loaded_kg)}</td><td>${gal(T.special_fuel_loaded_kg)}</td></tr>
+    <tr><td>Special, transferred</td><td>${t_(T.special_fuel_transferred_kg)}</td><td>${gal(T.special_fuel_transferred_kg)}</td></tr>
+    <tr><td>Special, burned</td><td>${t_(T.special_fuel_burned_kg + T.jet_ferry_fuel_kg)}</td><td>${gal(T.special_fuel_burned_kg + T.jet_ferry_fuel_kg)}</td></tr>
+    <tr><td>Jet fuel, tankers</td><td>${t_(T.jet_fuel_tankers_kg + T.tanker_ferry_fuel_kg)}</td><td>${gal(T.jet_fuel_tankers_kg + T.tanker_ferry_fuel_kg)}</td></tr>
   </tbody></table>`;
   $('f-breakdown').innerHTML = `<table><thead><tr><th>Fleet tonight</th><th>Scheduled</th><th>Spares</th><th>Total</th></tr></thead><tbody>
     <tr><td>SR-72S jets</td><td>${T.jets_scheduled}</td><td>${T.jet_spares}</td><td>${T.jets_total}</td></tr>
-    <tr><td>KC-25 for the jets</td><td>${T.tankers}</td><td>${T.tanker_spares}</td><td>${T.tankers_total}</td></tr>
-    <tr><td>KC-25 for support aircraft</td><td>${extra}</td><td>0</td><td>${extra}</td></tr>
-    <tr><td>Flight elves</td><td colspan="2">${fmtBig(T.jet_crews)} jet crews, ${fmtBig(T.tanker_crews)} tanker crews</td><td>${fmtBig(T.flight_elves)}</td></tr>
+    <tr><td>KC-25, jets</td><td>${T.tankers}</td><td>${T.tanker_spares}</td><td>${T.tankers_total}</td></tr>
+    <tr><td>KC-25, support</td><td>${extra}</td><td>0</td><td>${extra}</td></tr>
+    <tr><td>Aircrew</td><td colspan="2">${fmtBig(T.jet_crews)} jet crews, ${fmtBig(T.tanker_crews)} tanker crews</td><td>${fmtBig(T.flight_elves)}</td></tr>
   </tbody></table>`;
-  $('f-bases-table').innerHTML = `<table><thead><tr><th>Base</th><th>Jet deps</th><th>Tanker sorties</th><th>Peak jets on ground</th></tr></thead><tbody>${F.bases
+  $('f-bases-table').innerHTML = `<table><thead><tr><th>Base</th><th>Jet deps</th><th>Tanker sorties</th><th>Peak parked</th></tr></thead><tbody>${F.bases
     .map((b) => `<tr><td>${b.name}</td><td>${b.departures}</td><td>${b.tanker_sorties}</td><td>${b.peak_jets_on_ground}</td></tr>`).join('')}</tbody></table>`;
   const ts = fleetLayer.timeseries();
   $('f-tankers-sub').textContent = `+ ${T.tanker_spares} spares · ${T.tankers} for jets, ${extra} for support`;
@@ -867,31 +946,18 @@ function realismHandChecks() {
 }
 
 function fleetChecks() {
-  const c = E.checks, T = E.totals;
-  const kg = (x) => `${(x / 1000).toFixed(2)} t`;
-  const items = [];
-  if (E.layers.refuel) {
-    items.push(
-      [c.min_fuel_at_contact_kg >= c.reserve_kg - 1 && c.min_fuel_at_landing_kg >= c.reserve_kg - 1,
-        `No aircraft runs out of fuel: lowest at a tanker ${kg(c.min_fuel_at_contact_kg)}, lowest at landing ${kg(c.min_fuel_at_landing_kg)} (reserve ${kg(c.reserve_kg)})`],
-      [c.fuel_conservation_rel_error < 1e-9, `Special fuel balances: loaded + transferred = burned + left at landing (error ${c.fuel_conservation_rel_error.toExponential(1)})`],
-      [c.tanker_min_fuel_left_kg >= 0 && c.tanker_sorties_over_endurance === 0 && c.tracks_out_of_tanker_reach.length === 0,
-        `Tankers: none runs dry (lowest left ${kg(c.tanker_min_fuel_left_kg)}), no sortie over its endurance${E.layers.crew ? ' or crew day' : ''}, every track within reach of a base`],
-      [c.requests_beyond_glide === 0,
-        `Every refuel point is within the jet's own descent glide of its tanker track (max ${fmtBig(c.max_request_to_track_km)} km; ${c.requests_beyond_glide} beyond)`],
-      [c.boom_rate_ok, `Boom transfers stay within the ${val(sc, 'refuel.boom_rate_kg_min').toLocaleString('en-US')} kg/min boom rate`]);
-  } else items.push(['warn', 'Refueling layer off: jets have unlimited fuel, so the fuel checks are skipped']);
-  if (E.layers.crew) items.push([c.crew_over_limit === 0, `No crew over its duty limit: longest duty ${(c.longest_duty_min / 60).toFixed(2)} h ≤ ${(c.duty_limit_min / 60).toFixed(0)} h (${fmtBig(T.jet_crews + T.tanker_crews)} crews)`]);
-  else items.push(['warn', `Crew layer off: no duty limit applied (longest duty ${(c.longest_duty_min / 60).toFixed(1)} h)`]);
-  if (E.layers.present_release) items.push([c.release_rate_peak_per_s <= c.release_rate_max_per_s + 1e-6,
-    `Belly doors never fire faster than ${fmtBig(c.release_rate_max_per_s)} presents/s (peak ${fmtBig(c.release_rate_peak_per_s)}); every home within glide reach of the path or a sidestep (${c.glide_outside_reach_nodes} sidesteps)`]);
-  if (E.layers.airspace) items.push([c.separation_conflicts_left === 0, `Jets keep ${val(sc, 'layers.airspace.min_horizontal_km')} km apart on the same level (${E.separation.conflict_pairs} close pairs found, ${c.separation_conflicts_left} left after level changes)`]);
-  if (E.layers.airspace) items.push([c.tracks_near_corridor === 0 ? true : 'warn',
-    c.tracks_near_corridor === 0 ? `Every tanker track is at least ${val(sc, 'layers.airspace.corridor_half_width_km')} km clear of the airline corridors`
-      : `${c.tracks_near_corridor} of ${E.tracks.length} tanker tracks could not move fully clear of an airline corridor without leaving a jet's glide (they fly at 7.6 km, below the airline levels of 9-12 km)`]);
-  if (E.layers.weather) items.push([(c.tracks_in_storm + c.tracks_in_turbulence) === 0 ? true : 'warn',
-    `${c.tracks_in_storm} tanker tracks in storms and ${c.tracks_in_turbulence} in likely turbulence (shown in yellow when in use)`]);
-  if (E.layers.spares) items.push([T.spares_used <= T.jet_spares, `Spares suffice in number: ${T.spares_used} used of ${T.jet_spares} held`]);
+  const c = E.checks, T = E.totals, kg = (x) => `${(x / 1000).toFixed(1)} t`, on = E.layers, items = [];
+  if (on.refuel) items.push(
+    [c.min_fuel_at_contact_kg >= c.reserve_kg - 1 && c.min_fuel_at_landing_kg >= c.reserve_kg - 1, `Lowest fuel: contact ${kg(c.min_fuel_at_contact_kg)}, landing ${kg(c.min_fuel_at_landing_kg)}, reserve ${kg(c.reserve_kg)}`],
+    [c.fuel_conservation_rel_error < 1e-9, 'Fuel balance'],
+    [c.tanker_min_fuel_left_kg >= 0 && c.tanker_sorties_over_endurance === 0 && c.tracks_out_of_tanker_reach.length === 0, `Tankers: lowest fuel ${kg(c.tanker_min_fuel_left_kg)}, over endurance ${c.tanker_sorties_over_endurance}`],
+    [c.requests_beyond_glide === 0, `Refuels beyond glide: ${c.requests_beyond_glide}`], [c.boom_rate_ok, 'Boom rate']);
+  else items.push(['warn', 'Refuel layer off']);
+  items.push(on.crew ? [c.crew_over_limit === 0, `Longest duty: ${(c.longest_duty_min / 60).toFixed(1)} of ${(c.duty_limit_min / 60).toFixed(0)} h`] : ['warn', 'Crew layer off']);
+  if (on.present_release) items.push([c.release_rate_peak_per_s <= c.release_rate_max_per_s + 1e-6, `Release rate: ${fmtBig(c.release_rate_peak_per_s)} of ${fmtBig(c.release_rate_max_per_s)} /s`]);
+  if (on.airspace) items.push([c.separation_conflicts_left === 0, `Jet conflicts: ${E.separation.conflict_pairs} found, ${c.separation_conflicts_left} left`], [c.tracks_near_corridor === 0 ? true : 'warn', `Tanker tracks near airways: ${c.tracks_near_corridor} of ${E.tracks.length}`]);
+  if (on.weather) items.push([c.tracks_in_storm + c.tracks_in_turbulence === 0 ? true : 'warn', `Tanker tracks: storms ${c.tracks_in_storm}, turbulence ${c.tracks_in_turbulence}`]);
+  if (on.spares) items.push([T.spares_used <= T.jet_spares, `Spares used: ${T.spares_used} of ${T.jet_spares}`]);
   return items;
 }
 
@@ -915,33 +981,19 @@ function showSupport(kind, obj, t) {
 function renderSupport() {
   const S = E.support;
   if (!S || !$('s-table')) return;
-  const P = sc.support, n = (x) => fmtBig(x);
+  const n = (x) => fmtBig(x);
   $('s-total').textContent = n(supportAircraft());
-  $('s-total-sub').textContent = `+ ${n(S.totals.spares - S.c26.spares + c26Spares())} spares · ${n(S.totals.crewed_elves)} elves aboard, ${n(S.totals.operators)} drone operators`;
+  $('s-total-sub').textContent = `+ ${n(S.totals.spares - S.c26.spares + c26Spares())} spares · ${n(S.totals.crewed_elves)} aircrew, ${n(S.totals.operators)} drone operators`;
   const rows = [
-    ['E-25 Polaris', 'Command and airspace control', `${S.e25.aircraft} + ${S.e25.spares}`,
-      `Every 30 min, the fewest E-25 stations that cover every airborne SR-72S and KC-25 within ${n(S.e25.radius_km)} km, at most ${S.e25.capacity} aircraft each (${val(sc, 'support.e25.mission_crew')} mission elves × ${val(sc, 'support.e25.aircraft_per_controller')}). Peak ${S.e25.peak_on_station} on station; ${S.e25.sorties.length} sorties with handovers.`,
-      `${n(S.e25.flight_hours)} h`, `${n(S.e25.elves)}`],
-    ['RQ-24 Snowglobe', 'Weather scout (uncrewed)', `${S.rq24.drones} + ${S.rq24.spares}`,
-      `${S.rq24.jobs} scouting jobs (every tanker track and every ${val(sc, 'support.rq24.scout_cell_deg')}° cell of the route), each done ${val(sc, 'support.rq24.lead_late_min')}–${val(sc, 'support.rq24.lead_early_min')} min before first use, at ${n(val(sc, 'support.rq24.cruise_kmh'))} km/h. Longest flight ${S.rq24.longest_flight_h.toFixed(1)} h of ${S.rq24.endurance_h} h.`,
-      `${n(S.rq24.flight_hours)} h`, `${n(S.rq24.operators)} operators`],
-    ['Tinsel', 'Secure relay network', `${n(S.tinsel.relays)} + ${n(S.tinsel.spares)}`,
-      `Fewest relays (greedy cover) so every route point, transit leg, tanker track and base is within ${n(S.tinsel.radius_km)} km of at least ${S.tinsel.coverage} relays: ${n(S.tinsel.points)} points checked.`,
-      'weeks aloft', '—'],
-    ['C-26 Sleighlifter', 'Heavy cargo and resupply', `${E.logistics ? E.logistics.supply.c26_total : S.c26.aircraft} + ${c26Spares()}`,
-      `Pre-season: ${Math.round(S.c26.tonnes).toLocaleString('en-US')} t (fuel for the night + ${(100 * val(sc, 'support.c26.reserve_share')).toFixed(0)}% reserve, spares and kit, ${n(S.c26.elves_deployed)} elves) from North Pole HQ in ${S.c26.trips} trips of ${val(sc, 'support.c26.payload_kg') / 1000} t over ${val(sc, 'support.c26.days')} days. ${S.c26.night_standby} on standby tonight.${E.logistics ? ` By air alone that would take ${S.c26.aircraft}; ships carry the fuel to ports, so ${E.logistics.supply.c26_total} are enough (see Logistics).` : ''}`,
-      `${n(S.c26.flight_hours)} h`, '—'],
-    ['HH-28 Guardian', 'Search and rescue', `${S.hh28.aircraft} + ${S.hh28.spares}`,
-      `${S.hh28.sites.length} standby sites (${S.hh28.sites.filter((x) => x.base != null).length} at existing bases) × ${val(sc, 'support.hh28.per_site')}, chosen so every point of every route is within ${val(sc, 'support.hh28.response_h')} h (${n(S.hh28.reach_km)} km); ${S.hh28.orbits.length} airborne alert orbits where no land is close enough.`,
-      `${S.hh28.orbit_sorties} orbit sorties`, `${n(S.hh28.elves)}`],
-    ['C-27 Sugarplum', 'Crew shuttle', `${S.c27.aircraft} + ${S.c27.spares}`,
-      `${S.c27.swaps} crews fly a second duty after ${val(sc, 'layers.crew.min_rest_h')} h rest at another base (${S.c27.swap_shuttles} shuttles), plus ${S.c27.standby} on standby to move a crew wherever a jet needs one. Few swaps: the night is about 33 h, barely two duties plus a rest.`,
-      `${n(S.c27.flight_hours)} h`, `${n(S.c27.elves)}`],
+    ['E-25 Polaris', 'Command and control', `${S.e25.aircraft} + ${S.e25.spares}`, `${n(S.e25.flight_hours)} h`, n(S.e25.elves)],
+    ['RQ-24 Snowglobe', 'Weather scout', `${S.rq24.drones} + ${S.rq24.spares}`, `${n(S.rq24.flight_hours)} h`, `${n(S.rq24.operators)} ops`],
+    ['Tinsel', 'Relay', `${n(S.tinsel.relays)} + ${n(S.tinsel.spares)}`, 'Weeks', '-'],
+    ['C-26 Sleighlifter', 'Cargo', `${E.logistics ? E.logistics.supply.c26_total : S.c26.aircraft} + ${c26Spares()}`, `${n(S.c26.flight_hours)} h`, '-'],
+    ['HH-28 Guardian', 'Rescue', `${S.hh28.aircraft} + ${S.hh28.spares}`, `${S.hh28.orbit_sorties} orbits`, n(S.hh28.elves)],
+    ['C-27 Sugarplum', 'Crew shuttle', `${S.c27.aircraft} + ${S.c27.spares}`, `${n(S.c27.flight_hours)} h`, n(S.c27.elves)],
   ];
-  $('s-table').innerHTML = `<table class="support"><thead><tr><th>Aircraft</th><th>Fleet + spares</th><th>Flying</th><th>Crew</th></tr></thead><tbody>${rows
-    .map((r, i) => `<tr><td><b>${r[0]}</b><br><span class="muted">${r[1]}</span></td><td>${r[2]}</td><td>${r[4]}</td><td>${r[5]}</td></tr>
-      <tr class="why"><td colspan="4">${r[3]}</td></tr>`).join('')}</tbody></table>
-    <p class="hint">KC-25 contacts for support aircraft: ${S.totals.kc25_contacts} (E-25 sorties over ${val(sc, 'support.e25.unrefuelled_h')} h, far HH-28 orbits). Jet fuel: E-25 ${t_(S.e25.jet_fuel_kg)}, C-26 pre-season ${t_(S.c26.jet_fuel_kg)}.</p>`;
+  $('s-table').innerHTML = `<table class="support"><thead><tr><th>Aircraft</th><th>Fleet</th><th>Flying</th><th>Crew</th></tr></thead><tbody>${rows
+    .map((r) => `<tr><td><b>${r[0]}</b><br><span class="muted">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join('')}</tbody></table>`;
 }
 
 function supportHandChecks() {
@@ -963,16 +1015,9 @@ function supportHandChecks() {
 }
 
 function supportChecks() {
-  const S = E.support;
-  if (!S) return [];
-  const c = S.checks;
-  return [
-    [c.rescue_points_outside === 0, `Every route point is inside rescue range: an HH-28 site or alert orbit within ${fmtBig(S.hh28.reach_km)} km (${val(sc, 'support.hh28.response_h')} h) of all of them (farthest ${fmtBig(S.hh28.worst_km)} km)`],
-    [c.e25_all_covered && c.e25_max_km <= c.e25_radius_km + 1, `Every airborne SR-72S and KC-25 is inside an E-25's region at every 30-min step (farthest ${fmtBig(c.e25_max_km)} km ≤ ${fmtBig(c.e25_radius_km)} km); E-25 crews within the ${(S.e25.duty_limit_min / 60).toFixed(0)} h augmented duty (longest ${(S.e25.longest_duty_min / 60).toFixed(1)} h)`],
-    [c.tinsel_points_under === 0, `The Tinsel network links every point to at least ${S.tinsel.coverage} relays (${c.tinsel_points_under} of ${fmtBig(S.tinsel.points)} short)`],
-    [c.rq24_late_jobs === 0 && c.rq24_over_endurance === 0, `Every tanker track and route cell is scouted in time (${c.rq24_late_jobs} late); no RQ-24 over its ${S.rq24.endurance_h} h endurance`],
-    [c.c27_late === 0, `Every crew shuttle arrives a full rest before the crew's duty (${c.c27_late} late)`],
-  ];
+  const S = E.support; if (!S) return []; const c = S.checks;
+  return [[c.rescue_points_outside === 0, `Rescue: farthest ${fmtBig(S.hh28.worst_km)} of ${fmtBig(S.hh28.reach_km)} km`], [c.e25_all_covered && c.e25_max_km <= c.e25_radius_km + 1, `E-25 cover: farthest ${fmtBig(c.e25_max_km)} of ${fmtBig(c.e25_radius_km)} km`],
+    [c.tinsel_points_under === 0, `Relay gaps: ${c.tinsel_points_under}`], [c.rq24_late_jobs === 0 && c.rq24_over_endurance === 0, `Scouting late: ${c.rq24_late_jobs}`], [c.c27_late === 0, `Shuttles late: ${c.c27_late}`]];
 }
 
 // ---------------- Stage 7: logistics and Monte Carlo
@@ -981,11 +1026,11 @@ function renderLogisticsPanel() { if (E?.logistics) renderLogistics(panelCtx());
 let mcToken = 0;
 async function requestMonteCarlo() {
   const my = ++mcToken;
-  if (!E.support) { $('mc-status').textContent = 'The Monte Carlo needs all the support aircraft (it uses rescue sites and tanker tracks).'; return; }
-  const label = { plan: 'Planning the night', runs: 'Simulating nights', search: 'Searching spare levels' };
-  $('mc-status').textContent = 'Simulating nights with random events...';
-  const key = await cacheKey('mc', sc, data.summary), hit = cacheLoad(key);
-  const r = hit || await engine('montecarlo', sc, (k, n, phase) => { if (my === mcToken) $('mc-status').textContent = `${label[phase] || ''}… ${k} of ${n}`; });
+  if (!E.support) { $('mc-status').textContent = 'SUPPORT OFF'; return; }
+  const label = { plan: 'PLAN', runs: 'RUNS', search: 'SPARES' };
+  $('mc-status').textContent = 'RUNNING';
+  const key = await cacheKey('mc', studyScenario(), data.summary), hit = cacheLoad(key);
+  const r = hit || await engine('montecarlo', studyScenario(), (k, n, phase) => { if (my === mcToken) $('mc-status').textContent = `${label[phase] || ''}… ${k} of ${n}`; });
   if (my !== mcToken) return;
   if (!hit) cacheSave('mc', key, r);
   mc = r;
@@ -1009,10 +1054,10 @@ function renderDashboardNow(tMin) {
     const sumAt = (f) => L.bases.reduce((a, b) => a + b[f][k], 0);
     const parked = sumAt('parked_series'), cool = sumAt('cool_series'), svc = sumAt('svc_series'), crew = sumAt('crew_series');
     $('d-ground').textContent = fmtBig(parked);
-    $('d-ground-sub').textContent = `${cool} SR-72S cooling down · ${svc} being serviced · ${fmtBig(Math.max(0, parked - cool - svc))} parked or on standby`;
+    $('d-ground-sub').textContent = `${cool} cooling, ${svc} in service`;
     const onShift = L.bases.reduce((a, b) => a + b.ground_per_shift, 0);
     $('d-crew').textContent = fmtBig(crew);
-    $('d-crew-sub').textContent = `turning aircraft round now · ${fmtBig(onShift)} ground elves on shift`;
+    $('d-crew-sub').textContent = `${fmtBig(onShift)} on shift`;
     if (baseFuelOn && k !== lastFuelK) {
       lastFuelK = k;
       fleetLayer.setBaseColors(L.bases.map((b) => {
@@ -1031,7 +1076,7 @@ function renderDashboardNow(tMin) {
   $('d-missed').textContent = missed.size;
   $('d-missed-sub').textContent = missed.size
     ? [...missed].map(([o, h]) => `${fmtOffset(o)}: ${fmtBig(h)} homes`).join(' · ')
-    : mc ? `none tonight · ${(100 * (1 - mc.p_perfect)).toFixed(1)}% of ${mc.runs} simulated nights had one` : 'none tonight';
+    : mc ? `none` : 'none';
 }
 function baseNow(id, t) { // card rows
   const L = E.logistics;
@@ -1046,10 +1091,10 @@ function missionTiles() {
     ['Homes tonight', fmtBig(result.total), `${fmtBig(T.missed_homes || 0)} homes late`],
     ['SR-72S jets', fmtBig(T.jets_scheduled), `+ ${fmtBig(T.jet_spares)} spares`],
     ['KC-25 tankers', fmtBig(T.tankers + supportTankers()), `+ ${fmtBig(T.tanker_spares)} spares`],
-    ['Support aircraft', fmtBig(supportAircraft()), S ? 'six types, see F4' : 'support layer off'],
-    ['Elves', L ? fmtBig(L.people.total) : '—', L ? `${fmtBig(L.people.flight_total)} flying` : ''],
+    ['Support aircraft', fmtBig(supportAircraft()), S ? '' : 'support layer off'],
+    ['Personnel', L ? fmtBig(L.people.total) : '—', L ? `${fmtBig(L.people.flight_total)} flying` : ''],
     ['Fuel', L ? `${fmtBig(L.supply.fuel_special_t + L.supply.fuel_jet_t)} t` : '—', L ? `${L.supply.ships} ships, ${L.supply.c26_total} C-26s` : ''],
-    ['Mission success', mc ? `${(100 * mc.p_perfect).toFixed(1)}%` : '...', mc ? `chance, ${mc.runs} nights simulated` : 'simulating nights'],
+    ['Mission success', mc ? `${(100 * mc.p_perfect).toFixed(1)}%` : '...', mc ? `${mc.runs} runs` : 'RUNNING'],
   ];
 }
 function renderMission() {
@@ -1083,10 +1128,10 @@ async function useScenario(next, msg) {
   sc = next;
   $('s-mult').value = sc.households.santa_visit_share_global_multiplier.value;
   mc = null;
-  $('m-status').textContent = 'Running the night with this scenario...';
+  $('m-status').textContent = 'RUNNING';
   applyResult(await engine('run', sc));
   buildRealismControls();
-  recompute();
+  recompute(); renderSource();
   $('m-status').textContent = msg;
   requestBreakdown().then(requestMonteCarlo);
 }
@@ -1114,14 +1159,15 @@ function setPage(n) {
   $('feed-list').scrollTop = $('feed-list').scrollHeight; $('panel').scrollTop = 0;
   $('b-screen').textContent = `SCREEN ${pad2(n)}`; headline();
   document.querySelectorAll('#goto button').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.goto) === n)));
-  if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true);
+  if (n === 11) board?.draw(true); if (n === 12) renderTraffic(true); if (n === 13 || n === 14) renderWorld(); if (n === 15 && E) renderReport(simMin());
+  windows?.restore();
 }
 // each screen's title line: when its figures are for, and which part of it is showing
 function headline() {
   const h = document.querySelector(`.page[data-page="${page}"] h1`), p = $('panel'); if (!h || !E) return;
   if (!h.dataset.t) { h.dataset.t = h.textContent; h.innerHTML = `<span>${h.textContent}</span><span></span>`; }
   const view = Math.max(1, p.clientHeight), m = Math.max(1, Math.ceil((p.scrollHeight - 14) / view)), k = p.scrollTop + view >= p.scrollHeight - 2 ? m : Math.min(m, Math.floor(p.scrollTop / view) + 1);
-  const s = `AS OF ${zulu(E.time_base_utc, simMin())}  PAGE ${k} OF ${m}`;
+  const s = `${page === 13 || page === 14 ? `REAL TIME ${dtg(new Date().toISOString(), 0)}` : `AS OF ${zulu(E.time_base_utc, simMin())}`}  PAGE ${k} OF ${m}`;
   if (h.lastChild.textContent !== s) h.lastChild.textContent = s;
 }
 // a closed base is red on the map
@@ -1146,9 +1192,9 @@ function buildPages() {
   document.querySelectorAll('#styles button').forEach((b) => { b.setAttribute('aria-pressed', String((b.dataset.style === 'color') === COLOR)); b.addEventListener('click', () => { if (b.getAttribute('aria-pressed') !== 'true') setStyle(b.dataset.style); }); });
   $('b-reboot').addEventListener('click', () => { startBoot({ replay: true }); });
   con = createConsole(cmdApi);
-  board = createBoard({ E: () => E, fleet: () => fleetLayer, simMin: () => simMin(), delivered: (t) => hud?.ledger()?.deliveredBy(t) || 0, waiting, ack });
+  board = createBoard({ rain: () => layerBox('rain').checked && world.st.rain, hazards: () => (layerBox('hazards').checked ? world.hazards() : []), traffic: () => (layerBox('airtraffic').checked ? realTraffic : []), home: () => homeR && home, fighters, E: () => E, fleet: () => fleetLayer, simMin: () => simMin(), delivered: (t) => hud?.ledger()?.deliveredBy(t) || 0, waiting, ack });
   addEventListener('click', (e) => { const b = e.target.closest?.('[data-goto]'); if (b) setPage(Number(b.dataset.goto)); });
-  addEventListener('keydown', (e) => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.metaKey || e.ctrlKey || e.altKey || !$('auth').hidden) return; if (e.code === 'KeyB') setPage(page === 11 ? 1 : 11); if (e.code === 'KeyM') setPage(page === 12 ? 1 : 12); });
+  addEventListener('keydown', (e) => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range') return; if (e.metaKey || e.ctrlKey || e.altKey || !$('auth').hidden) return; if (e.code === 'KeyB') setPage(page === 11 ? 1 : 11); if (e.code === 'KeyM') setPage(page === 12 ? 1 : 12); if (e.code === 'KeyW') setPage(page === 13 ? 1 : 13); if (e.code === 'KeyA') setPage(page === 14 ? 1 : 14); });
   $('traffic').addEventListener('click', (e) => { if (e.target.dataset.ack) ack(e.target.dataset.ack); });
   $('ack-all').addEventListener('click', () => { for (const m of waiting(simMin())) acked.add(m.key); renderTraffic(true); });
   const order = (type) => giveOrder({ type, base: $('cmd-base').value, hours: Number($('cmd-hours').value) });
@@ -1160,12 +1206,15 @@ function buildPages() {
   $('tr-form').addEventListener('submit', (e) => { e.preventDefault(); searchTown($('tr-in').value); });
   $('tr-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-k]'); if (li) track(found[Number(li.dataset.k)]); });
   $('tr-card').addEventListener('click', (e) => { const w = e.target.dataset.go; if (w) goTracked(w); });
-  const q = Number(new URLSearchParams(location.search).get('page')); setPage(q >= 1 && q <= 12 ? q : 1);
+  const q = Number(new URLSearchParams(location.search).get('page')); setPage(q >= 1 && q <= 15 ? q : 1);
+  $('b-replay').addEventListener('click', startReplay); $('b-wall').addEventListener('click', startWall); $('b-print').addEventListener('click', () => print()); $('b-radio').addEventListener('click', toggleRadio);
+  $('home-row').addEventListener('click', (e) => { if (e.target.dataset.home) setHome(e.target.dataset.home === 'set' ? tracked?.p || null : null); }); for (const id of ['world', 'air']) $(id).addEventListener('click', flyRow); windows = initWindows();
+  $('b-windows').addEventListener('click', () => windows.reset());
 }
 
 // ---------------- F5: tonight's events and the commander's orders
 let evs = [];
-const EVENT_KINDS = new Set(['forecast', 'closed', 'reopened', 'fault', 'abort', 'eject', 'rescue', 'scene', 'rescued', 'alert', 'missed', 'grounded', 'moved', 'behind']);
+const EVENT_KINDS = new Set(['forecast', 'closed', 'reopened', 'fault', 'abort', 'eject', 'rescue', 'scene', 'rescued', 'alert', 'missed', 'grounded', 'moved', 'behind', 'wxmove', 'home', 'escort']);
 function renderEvents() {
   if (!hud) return;
   const T = E.totals;
@@ -1187,7 +1236,7 @@ function renderEventsNow(t) { // events still to come are dimmed
 const orderText = (o) => `${zulu(E.time_base_utc, o.t)} ${o.type === 'recall' ? `RECALL JET OF SECTOR ${o.sector + 1}` : `${o.type === 'storm' ? 'STORM AT' : 'CLOSE'} ${o.base} FOR ${o.hours} H`}`;
 let replanning = false;
 async function replan(msg) {
-  replanning = true; $('cmd-status').textContent = 'Planning the rest of the night again...';
+  replanning = true; $('cmd-status').textContent = 'REPLANNING';
   try {
     const before = E.totals, res = await engine('run', sc), was = selected && { kind: selected.kind, id: selected.obj.id };
     applyResult(res);
@@ -1200,13 +1249,13 @@ async function replan(msg) {
   } finally { replanning = false; }
 }
 function giveOrder(o) {
-  if (replanning) return 'Still planning. Try again in a moment.';
+  if (replanning) return 'REPLANNING. STAND BY.';
   sc.orders ??= { value: [], unit: '', note: 'Commander orders' };
   sc.orders.value.push({ ...o, t: Math.round(simMin()) });
   return replan('Order given.');
 }
 function cancelOrder() {
-  if (replanning) return 'Still planning. Try again in a moment.';
+  if (replanning) return 'REPLANNING. STAND BY.';
   if (!sc.orders?.value.length) { $('cmd-status').textContent = 'No orders to cancel.'; return 'No orders to cancel.'; }
   sc.orders.value.pop(); return replan('Order cancelled.');
 }
@@ -1241,7 +1290,7 @@ addEventListener('keydown', (e) => {
 function authorize(start = true) {
   const el = $('auth'), a = $('auth-a'), b = $('auth-b'), msg = $('auth-msg'), codes = authCodes(E), rows = checklist(E);
   setPlaying(false); gate(true); a.value = b.value = ''; a.disabled = false; b.disabled = true;
-  $('auth-text').innerHTML = `<b>TOP SECRET</b>\n\n<b>LAUNCH AUTHORIZATION</b>\n\nTIME ............... <span id="auth-time"></span>\n${rows.map((r) => (r.ok ? r.text : `<span class="warn">${r.text}</span>`)).join('\n')}\n\nTWO PERSONS REQUIRED. ENTER THE CODES FROM THE AUTHENTICATION CARD.\n\nCARD   A <b>${codes[0]}</b>   B <b>${codes[1]}</b>\n\n`;
+  $('auth-text').innerHTML = `<b>TOP SECRET NOFORN</b>\n\nNORAD CMOC\n<b>LAUNCH AUTHORIZATION</b>\n\nTIME ............... <span id="auth-time"></span>\n${rows.map((r) => (r.ok ? r.text : `<span class="warn">${r.text}</span>`)).join('\n')}\n\nTWO PERSON RULE. ENTER BOTH CODES.\n\nCARD   A <b>${codes[0]}</b>   B <b>${codes[1]}</b>\n\n`;
   msg.textContent = '\n'; a.focus();
   const real = () => (liveWanted ? liveNow() : null), clock = () => { const r = real(); if (r !== null) { followReal(r); tick(); } $('auth-time').textContent = zulu(E.time_base_utc, simMin(), { seconds: r !== null }); };
   clock(); const timer = setInterval(clock, 1000);
@@ -1263,32 +1312,38 @@ function authorize(start = true) {
 
 // ---------------- F8: the Santa tracker
 let places = null, found = [], tracked = null;
+function toggleRadio() {
+  if (!radio.on && !radio.available()) return 'NO LOCAL VOICE ON THIS COMPUTER';
+  radio.set(!radio.on); $('b-radio').setAttribute('aria-pressed', String(radio.on)); return `RADIO ${radio.on ? 'ON' : 'OFF'}`;
+}
 async function searchTown(text) {
   const ll = text.trim().match(/^(-?\d+(?:\.\d+)?)[ ,]+(-?\d+(?:\.\d+)?)$/);
   if (ll && Math.abs(ll[1]) <= 90 && Math.abs(ll[2]) <= 180) { found = []; $('tr-list').innerHTML = ''; return track({ name: fmt.latlon(+ll[1], +ll[2]), region: '', country: '', lat: +ll[1], lon: +ll[2], pop: 0 }); }
   places ??= (await getJSON('./data/places.json')).places;
   found = findPlaces(places, text);
   $('tr-list').innerHTML = found.length > 1 ? found.map((p, k) => `<li data-k="${k}" tabindex="0">${placeName(p)}</li>`).join('') : '';
-  if (!found.length) { tracked = null; $('tr-card').textContent = ''; $('tr-list').innerHTML = '<li class="lvl-caution">Not on the list. Try a bigger town nearby, or its latitude and longitude.</li>'; return null; }
+  if (!found.length) { tracked = null; $('tr-card').textContent = ''; $('tr-list').innerHTML = '<li class="lvl-caution">NOT FOUND. TRY LAT, LON.</li>'; return null; }
   return track(found[0]);
 }
 const placeName = (p) => [p.name, p.region !== p.name && p.region, p.country].filter(Boolean).join(', ');
 const localAt = (t, off) => { const c = localClock(Math.floor(t), off); return `${c.text} on ${24 + c.day} Dec`; };
 function track(p) { tracked = { p }; renderTrack(); return tracked.r; }
 function renderTrack() {
+  homeRow();
   if (!tracked || !result) return;
   const r = tracked.r = trackPlace(tracked.p, { data, homes: result.homes, routes, E });
   if (!r) { $('tr-card').textContent = `No homes to visit near ${placeName(tracked.p)}.`; return; }
-  $('tr-card').innerHTML = `<b>${placeName(r.place)}</b><br><span class="big">${r.t == null ? 'MISSED' : zulu(E.time_base_utc, r.t)}</span> ${r.t == null ? 'no aircraft reaches it in time tonight' : `(${localAt(r.t, r.off)} local)`}<br>
-    <span id="tr-now"></span><br>${r.t == null ? '' : `Sector ${r.sector + 1}<br>`}${r.who ? `Aircraft: <b>${r.who}</b>${r.spare != null ? ' (spare: first jet out of action)' : ''}<br>` : ''}
-    <span class="muted">Window ${zulu(E.time_base_utc, r.open)} to ${zulu(E.time_base_utc, r.close)} (${fmtOffset(r.off)}). ${r.exact ? `${fmtBig(r.homes_cell)} homes in your map square.` : 'No homes in this exact map square, so this is the nearest one.'} Released ${fmtBig(r.from_km)} km from the town center.</span><br>
-    <button data-go="now">Show the aircraft</button> <button data-go="then">Go to that moment</button>`;
+  $('tr-card').innerHTML = `<b>${placeName(r.place)}</b><br><span class="big">${r.t == null ? 'MISSED' : zulu(E.time_base_utc, r.t)}</span> ${r.t == null ? '' : `(${localAt(r.t, r.off)} local)`}<br>
+    <span id="tr-now"></span><br>${r.t == null ? '' : `Sector ${r.sector + 1}<br>`}${r.who ? `Aircraft: <b>${r.who}</b>${r.spare != null ? ' (SPARE)' : ''}<br>` : ''}
+    <span class="muted">WINDOW ${zulu(E.time_base_utc, r.open)} TO ${zulu(E.time_base_utc, r.close)}</span><br>
+    <button data-go="now">Aircraft</button> <button data-go="then">Go to time</button>`;
   renderTrackNow(simMin());
 }
+function homeRow() { $('home-row').innerHTML = `<span class="lbl">Home</span>${home ? `<span>${esc(placeName(home))}</span> <button data-home="off">Clear</button>` : tracked?.r ? '<button data-home="set">Set home</button>' : '<span>NONE</span>'}`; }
 function renderTrackNow(t) {
   const el = $('tr-now'), r = tracked?.r; if (!el || !r || r.t == null) return;
   const d = r.t - t, s = Math.max(0, Math.floor(Math.abs(d) * 60)), hms = `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor(s / 60) % 60)}:${pad2(s % 60)}`;
-  el.textContent = d > 0 ? `Arrives in ${hms}` : `Delivered ${hms} ago`;
+  el.textContent = d > 0 ? `T-${hms}` : 'DELIVERED';
 }
 function goTracked(when) {
   const r = tracked?.r; if (!r) return;
@@ -1335,16 +1390,30 @@ const cmdApi = {
   order({ type, base, hours }) { return E.bases.some((b) => b.code === base) ? giveOrder({ type, base, hours }) : [`No base ${base}. Bases:`, E.bases.map((b) => b.code).join(' ')]; },
   recall({ n }) { const o = resolve({ kind: 'jet', n }); return o?.kind === 'jet' ? recall(o.obj) : `No jet SLEIGH ${n} to recall`; },
   orders() { const L = sc.orders?.value || []; return L.length ? L.map(orderText) : 'No orders given'; }, cancel: () => cancelOrder(),
+  async night({ n }) {
+    if (n === null) return $('ev-source').textContent;
+    if (isChristmas() && !query('seed')) return 'NOT ON 24 AND 25 DEC. BASES CLOSE ON ACTUAL WEATHER.';
+    if (replanning) return 'REPLANNING. STAND BY.';
+    if (sc.orders) sc.orders.value = [];
+    useNight(n || drawNight()); orderResults.clear(); acked.clear(); const out = await replan(`NIGHT ${night.n}.`); renderSource(); return out;
+  },
+  async home({ town }) {
+    if (!town) return homeR ? $('home-line').textContent : 'NO HOME SET';
+    if (town === 'OFF') { setHome(null); return 'HOME CLEARED'; }
+    const x = await searchTown(town); if (!x) return `${town}: NOT FOUND`; setHome(x.place); return $('home-line').textContent;
+  },
+  replay() { con.close(); startReplay(); return null; }, report() { setPage(15); return null; }, wall() { startWall(); return null; }, radio: () => toggleRadio(),
+  weather() { setPage(13); return null; }, air() { setPage(14); return null; }, windows() { windows.reset(); return 'WINDOWS PUT BACK'; },
   board() { setPage(11); return null; }, traffic() { setPage(12); return null; }, authorize() { con.close(); authorize(); return null; },
   ack() { const m = waiting(simMin()).at(-1); if (!m) return 'NOTHING TO ACKNOWLEDGE'; ack(m.key); return `ACKNOWLEDGED NR ${String(m.nr).padStart(4, '0')} ${m.subj}`; },
   storms() { return E.closures.length ? E.closures.map((c) => `${E.bases[c.base].code.padEnd(11)}${zulu(E.time_base_utc, c.t0)} to ${zulu(E.time_base_utc, c.t1)} ${c.cause === 'storm' ? 'STORM' : 'ORDER'}`) : 'No bases closed tonight'; },
   style({ name }) { setTimeout(() => setStyle(name), 300); return `STYLE ${name.toUpperCase()}. RELOADING.`; },
   monitor({ name }) { pickMonitor(name); return `Monitor: ${monitor === 'ega' ? 'GREY' : monitor.toUpperCase()}`; }, page({ n }) { setPage(n); }, sound() { setSound(!speaker.on); return `Speaker ${speaker.on ? 'on' : 'off'}`; },
   async export() { await exportSummary(); return 'Printed to silent-night-mission-summary.png'; }, reboot() { con.close(); startBoot({ replay: true }); },
-  dir() { return ['1 GLOBE     2 TONIGHT   3 FEED      4 FLEET     5 EVENTS    6 LOGISTICS', '7 REALISM   8 LOOKUP    9 CHECKS   10 SETUP    11 BOARD    12 MESSAGES']; },
+  dir() { return ['1 GLOBE     2 TONIGHT   3 FEED      4 FLEET     5 EVENTS    6 LOGISTICS', '7 REALISM   8 LOOKUP    9 CHECKS   10 SETUP    11 BOARD    12 MESSAGES', '13 WEATHER   14 AIR       15 REPORT']; },
   ver: () => 'MISSION CONTROL SYSTEM  RELEASE 4.2', date: () => `Simulated date is ${zulu(E.time_base_utc, simMin()).slice(0, 6)}`,
 };
 const latLonDir = (p) => latLonToXYZ(p.lat, p.lon, 1);
 
 // test hook for automated browser checks (read-only use)
-window.__santa = { get supportLayer() { return supportLayer; }, get fleetLayer() { return fleetLayer; }, get globe() { return globe; }, get result() { return E; }, get breakdown() { return breakdown; }, get mc() { return mc; }, exportSummary, setPage, get page() { return page; }, get con() { return con; }, get tracked() { return tracked?.r; }, get orders() { return sc.orders?.value; }, validateScenario, useScenario, get sc() { return sc; }, simMin: () => simMin() };
+window.__santa = { world, get night() { return night; }, get realTraffic() { return realTraffic; }, get supportLayer() { return supportLayer; }, get fleetLayer() { return fleetLayer; }, get globe() { return globe; }, get result() { return E; }, get breakdown() { return breakdown; }, get mc() { return mc; }, exportSummary, setPage, get page() { return page; }, get con() { return con; }, get tracked() { return tracked?.r; }, get orders() { return sc.orders?.value; }, validateScenario, useScenario, get sc() { return sc; }, simMin: () => simMin() };

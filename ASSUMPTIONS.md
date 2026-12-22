@@ -877,6 +877,33 @@ totals use it. The model has three flight-deck seats' worth of windows; the card
 - Natural Earth 1:10m populated places, public domain, 7,342 towns. The answer is for the most populated record in the
   town's own 0.25° map square (or the nearest square with homes); it is not a per-house time.
 
+### A50. Random nights
+On ordinary days the storms, jet failures and ejections use a random seed from 1 to 9999, drawn on each visit. The
+chances and lengths are those of the Monte Carlo (`events`), so most nights are quieter than the standard one, whose
+seed was chosen by hand for an eventful night. The Monte Carlo and the layer breakdown keep the standard seeds.
+On 24 and 25 December (the viewer's date) the seeds are the standard ones.
+
+### A51. Real-world data (`serve.py`, `web/js/live.js`)
+| Data | Source | Asked at most every |
+|---|---|---|
+| Weather now and by the hour at the bases | Open-Meteo forecast API (CC BY 4.0) | 15 min |
+| Airborne aircraft | OpenSky Network, all state vectors; only aircraft its receivers hear, few over oceans | 15 min |
+| Hazards (international SIGMETs) | NOAA Aviation Weather Center | 10 min |
+| Planetary K index | NOAA Space Weather Prediction Center | 30 min |
+| Rain and snow worldwide | NASA GPM IMERG early run, 30-minute rate, through NASA GIBS; 4 to 6 hours old | 20 min |
+| Cyclones, volcanoes, floods, earthquakes | GDACS (UN and European Commission) | 15 min |
+| Severe warnings, United States | National Weather Service | 15 min |
+
+- **Storm systems** are ours: 2.5 degree squares with rain or snow of about 1 mm/h or more over a quarter of them, joined to their
+  neighbours. Heavy is about 4 mm/h or more. The amounts are read back from the picture's colours, so they are steps.
+- Between reports an aircraft is moved along its last course and speed; after 30 minutes without a report it is dropped.
+- Real traffic is shown only. The simulated aircraft do not avoid it.
+- **On 24 and 25 December real weather closes bases**, in place of the random storms: gusts of 50 kt or more, visibility
+  under 400 m, snowfall of 2.5 cm an hour or more, or a thunderstorm in that hour (estimates; real limits depend on the
+  airfield and aircraft). Bad hours up to an hour apart are one closure. It is read once, at start-up. If it cannot be
+  read, the standard night is used and screen 5 says so.
+- No voice radio is used: live air traffic control audio has no source that is free to rebroadcast.
+
 ### What the display does and does not copy
 - Copied: 16-color EGA palette, IBM EGA 8x14 characters, one square-wave speaker voice, text-mode controls, dot mask,
   scanlines, green and amber one-color monitors.
@@ -891,7 +918,7 @@ totals use it. The model has three flight-deck seats' worth of windows; the card
 ## Military look, War Room, messages and launch authorization
 
 - **Color** in the military look means a status only: yellow caution, red warning. The earlier look is kept as STYLE COLOR.
-- **SLEIGHCON** is our own scale, worked out from the simulated night: 1 homes missed, 2 crew down (ejection until
+- **LERTCON** borrows the name of NORAD's alert levels; the meaning here is ours, worked out from the simulated night: 1 homes missed, 2 crew down (ejection until
   pickup), 3 a base closed or a sector waiting for a spare, 4 a storm forecast, 5 none of these.
 - **Board fuel** is special fuel as a share of the stock at the start of the night, from the 30-minute logistics series;
   the time in the AS OF column is that of the step. A dash: the base needs no special fuel tonight.
@@ -899,3 +926,15 @@ totals use it. The model has three flight-deck seats' worth of windows; the card
   paragraphs). They are not copies of a real format. Each one comes from an event or order in the simulation.
 - **Authorization codes** are worked out from the plan and shown on the screen. They are part of the setting, not security.
 - **Midnight line** on the board is mean solar midnight; delivery windows still use real time zones.
+
+## NORAD setting, escorts, storms and traffic
+
+- **Setting**: the NORAD name, Cheyenne Mountain and System 427M set the scene. The emblem is our own drawing. This is not a NORAD product and has no link to it.
+- **A52 Escorts**: fighters meet the reindeer sleigh over North America. The sites are real fighter or alert bases with their usual
+  type; which one flies is our choice. Reach 900 km to start and 1,100 km to stay, 30 km/min out, 15 km/min home (estimates). They do not change the delivery plan.
+- **A53 Real storms**: before the first run, storm systems with over 15,000 km2 of heavy rain (4 to 6 hours old) and active
+  thunderstorm or cyclone areas reaching 25,000 ft become circles of at most 500 km. A tanker track inside one moves by the
+  shortest way that every jet's glide still allows, up to 1,000 km; if none exists it stays and is reported. The storms are held still
+  all night. Jets cruise at 24 km, above the weather, and are not moved. The standard night, the Monte Carlo and the layer comparison leave real storms out.
+- **A54 Traffic advisories**: a tanker within 10 NM and 3,000 ft of a real aircraft. Real aircraft are where they are now, whatever the
+  mission clock says, so an advisory is only a true coincidence of time when the clock is LIVE. None above 1,000x.

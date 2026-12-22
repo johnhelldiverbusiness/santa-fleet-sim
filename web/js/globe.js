@@ -21,10 +21,10 @@ void main() {
 }`;
 
 const frag = /* glsl */ `
-uniform sampler2D nightMap, heatMap, tzMap;
+uniform sampler2D nightMap, heatMap, tzMap, rainMap;
 uniform vec3 sunDir;
 uniform float utcMin, twilight, bandHalf, winStart, winEnd;
-uniform float showLights, showBand, showWindow, showHeat;
+uniform float showLights, showBand, showWindow, showHeat, showRain;
 uniform vec2 texel;
 varying vec2 vUv;
 varying vec3 vPos;
@@ -48,6 +48,11 @@ void main() {
   float inWin = winStart > winEnd ? float(lm >= winStart || lm < winEnd) : float(lm >= winStart && lm < winEnd);
   float dots = step(mod(p.y, 6.0), 0.5) * step(mod(p.x + 3.0 * mod(floor(p.y / 6.0), 2.0), 6.0), 0.5);
   col = mix(col, dim, inWin * showWindow * dots * (1.0 - showHeat));
+  float rv = floor(texture2D(rainMap, vec2(vUv.x, 1.0 - vUv.y)).r * 255.0 / 40.0 + 0.5) * showRain;
+  // satellite rain: hatched light and moderate, solid yellow dots heavy; snow the same in white dots
+  if (rv > 3.5) col = mix(col, vec3(1.0), step(mod(p.x + 2.0 * mod(p.y, 2.0), 4.0), 0.5) * step(mod(p.y, rv > 4.5 ? 1.0 : 2.0), 0.5));
+  else if (rv > 2.5) col = mix(col, vec3(1.0, 1.0, 0.3333), step(mod(p.x + p.y, 2.0), 0.5));
+  else if (rv > 0.5) col = mix(col, rv > 1.5 ? mid : dim, step(mod(p.x - p.y, rv > 1.5 ? 3.0 : 4.0), 0.5));
   // town lights, off unless asked for: a spot brighter than its surroundings
   float s0 = dot(n, sunDir) + twilight * 0.5;
   vec3 nt = texture2D(nightMap, vUv).rgb;
@@ -102,11 +107,13 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
   heatTex.colorSpace = THREE.NoColorSpace;
   heatTex.magFilter = heatTex.minFilter = THREE.NearestFilter; heatTex.generateMipmaps = false; // no blended levels
 
+  const rainTex = new THREE.DataTexture(new Uint8Array(720 * 360), 720, 360, THREE.RedFormat); rainTex.wrapS = THREE.RepeatWrapping; rainTex.needsUpdate = true;
+
   const dw = sc.delivery_window;
   const uniforms = {
     ...(COLOR ? { dayMap: { value: tex('./textures/earth-blue-marble.jpg') } } : {}),
     nightMap: { value: tex('./textures/earth-night.jpg') },
-    heatMap: { value: heatTex },
+    heatMap: { value: heatTex }, rainMap: { value: rainTex }, showRain: { value: 1 },
     tzMap: { value: tzTex },
     sunDir: { value: new THREE.Vector3(1, 0, 0) },
     utcMin: { value: 0 },
@@ -187,9 +194,10 @@ export function createGlobe({ canvas, sc, tzGrid, heatCanvas, timeBaseMs }) {
     },
     setLayer(name, on) {
       if (name === 'borders') { borders.visible = on; return; }
-      const key = { lights: 'showLights', band: 'showBand', window: 'showWindow', heat: 'showHeat' }[name];
+      const key = { lights: 'showLights', band: 'showBand', window: 'showWindow', heat: 'showHeat', rain: 'showRain' }[name];
       uniforms[key].value = on ? 1 : 0;
     },
+    setRain(L) { rainTex.image.data.set(L.map((v) => v * 40)); rainTex.needsUpdate = true; },
     heatUpdated() { heatTex.needsUpdate = true; },
     setGlow(on) { crt.set({ glow: on ? 0.3 : 0 }); },
     crt,

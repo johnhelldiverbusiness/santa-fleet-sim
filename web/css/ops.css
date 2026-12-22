@@ -29,3 +29,31 @@ body.reduce-motion #board-alert.alarm span { animation: none; background: var(--
 #goto button { color: inherit; } #goto button:hover, #goto button[aria-pressed="true"] { background: var(--lgrey); color: #000; text-shadow: none; }
 #cam-modes .narrow { display: none; }
 @media (max-width: 639px) { #goto { display: none; } #cam-modes .narrow { display: inline; } }
+
+/* windows that move and change size (windows.js) */
+#panel { width: var(--panel, max(384px, 60%)); } body.viewer #panel { width: var(--panel, max(320px, 45%)); }
+#app[data-page="12"] #panel { width: 100%; }
+#board-bases { width: var(--board-bases, 200px); } #console { height: var(--console, auto); } html[style*="--console"] #console { max-height: none; }
+.win { box-sizing: border-box; user-select: none; } #feed-page .win { user-select: auto; }
+.win[style*="height"]:not([style*="height: 0"]) { overflow: hidden; } #cell-info.win { overflow-y: auto; }
+#world table, #air table { white-space: nowrap; } #world tr[data-fly], #air tr[data-fly], #air tr[data-ac] { cursor: pointer; } #world tr[data-fly]:hover td, #air tr[data-fly]:hover td, #air tr[data-ac]:hover td { background: var(--dgrey); }
+@media (max-width: 1500px) { #m-done .long { display: none; } }
+#world .lvl-caution td, #air .lvl-caution td { color: var(--yellow); }
+@media (max-width: 639px) { #panel, body.viewer #panel { width: 100%; } #board-bases { width: auto; } }
+#globe-wrap #feed.win { padding: 0 4px 4px 0; } /* room to take hold of beside the scroll bar */
+@media (min-width: 640px) { #app[data-page="13"] #panel { width: var(--panel, max(580px, 60%)); } } /* seven columns */
+
+#boot-mark { position: absolute; right: 16px; top: 34px; width: 64px; height: 64px; image-rendering: pixelated; }
+#boot-box .bb-prog { margin-top: 14px; }
+#home-line { position: absolute; left: 0; bottom: 0; z-index: 3; background: #000; color: var(--white); white-space: pre; padding: 0 8px 0 0; }
+#report { white-space: pre-wrap; color: var(--lgrey); } #home-row { margin-top: 14px; }
+/* wall display: screens only */
+body.wall { cursor: none; } body.wall #fkeys, body.wall #timebar, body.wall #cmdline, body.wall #console, body.wall #cam-modes, body.wall #goto, body.wall #board-ack { display: none; }
+@media print {
+  html, body { background: #fff; } body > *, body.no-fx + #tube, #tube { display: none; } body > #app { display: block; position: static; height: auto; }
+  #app > *, #panel > * { display: none; } #app #panel { display: block; position: static; width: auto; height: auto; overflow: visible; border: none; background: #fff; }
+  #panel > .page[data-page="15"] { display: block; } #panel .page[data-page="15"] h1, #panel .page[data-page="15"] .btn-row { display: none; }
+  #report { color: #000; text-shadow: none; font-size: 14px; }
+}
+@media (max-width: 639px) { #cam-modes { flex-wrap: wrap; } }
+@media (max-width: 639px) { #world, #air { overflow-x: auto; } }

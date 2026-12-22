@@ -11,7 +11,7 @@ const wrapAt = (s, w) => { const out = []; let cur = ''; for (const x of s.split
 export function summaryLines({ E, mc, sc, tiles, checks, fmtBig, stamp }) {
   const out = [], add = (text = '', o = {}) => out.push({ text: cp437(text).slice(0, COLS), ...o });
   const S = E.support, T = E.totals, L = E.logistics;
-  add('TOP SECRET // NORTH POLE EYES ONLY // OPERATION SILENT NIGHT', { bold: true });
+  add('TOP SECRET NOFORN // NORAD CMC // SILENT NIGHT', { bold: true });
   add(two('MISSION SUMMARY', `CHRISTMAS EVE ${sc.delivery_window.date_local.value.slice(0, 4)}`), { bold: true });
   const on = sc.layers.order.value.filter((k) => sc.layers[k].enabled.value).map((k) => k.replace(/_/g, ' '));
   add(two(`WINDOW ${sc.delivery_window.local_start.value}-${sc.delivery_window.local_end.value} LOCAL`, `SIMULATED TIME ${stamp}`));
@@ -34,7 +34,7 @@ export function summaryLines({ E, mc, sc, tiles, checks, fmtBig, stamp }) {
   add(); add(two('SANITY CHECKS', `${n('ok')} PASS  ${n('warn')} WARNINGS  ${n('fail')} FAIL`), { bold: true });
   const shown = [...checks.filter((c) => c.cls === 'fail'), ...checks.filter((c) => c.cls === 'warn'), ...checks.filter((c) => c.cls === 'ok')].slice(0, 8);
   for (const c of shown) wrapAt(cp437(c.text), COLS - 7).forEach((l, i) => add(`${i ? '      ' : { ok: '[OK]  ', warn: '[!]   ', fail: '[X]   ' }[c.cls]} ${l}`));
-  add(line('-')); add(two('EVERY NUMBER IS TUNABLE IN SCENARIO.JSON', 'SOURCES: ASSUMPTIONS.MD'));
+  add(line('-')); add('TOP SECRET NOFORN');
   return out;
 }
 

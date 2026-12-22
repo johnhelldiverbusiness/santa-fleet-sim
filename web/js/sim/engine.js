@@ -624,7 +624,11 @@ export function runNight(scIn, inputs, opts = {}) {
   // `known` is when the planners learn of it: hours ahead for a forecast storm, on the spot for an order.
   const closures = [], orders = opts.noFailures || !on.spares ? [] : v(sc.orders || { value: [] });
   const TN = sc.events?.tonight;
-  if (!opts.noFailures && on.spares && on.weather && TN && v(TN.storms)) {
+  // on Christmas the page passes in when real weather is below the limits at each base; those hours replace the random storms
+  if (!opts.noFailures && on.spares && on.weather && TN && v(TN.storms) && Array.isArray(TN.actual)) {
+    const nA = Math.min(...sectors.map((x) => x.t_depart)), nB = Math.max(...sectors.map((x) => x.t_land));
+    for (const c of TN.actual) { const b = bases.find((x) => x.code === c.base); if (b && c.t1 > nA && c.t0 < nB) closures.push({ base: b.id, t0: c.t0, t1: c.t1, known: c.t0 - v(sc.events.storm_forecast_h) * 60, cause: 'storm', why: c.why }); }
+  } else if (!opts.noFailures && on.spares && on.weather && TN && v(TN.storms)) {
     const ev = sc.events, r = rng(v(TN.seed)), cl = v(sc.logistics.bases.cold_lat_deg);
     const nA = Math.min(...sectors.map((x) => x.t_depart)), nB = Math.max(...sectors.map((x) => x.t_land));
     for (const b of bases) {
@@ -689,6 +693,21 @@ export function runNight(scIn, inputs, opts = {}) {
         c = best;
       }
       return c;
+    });
+  }
+  // storms on the map now (live.js): a track inside one moves out by the shortest way, as far as every jet's glide allows
+  const wxMoves = [], cells = on.weather && Array.isArray(TN?.storms_now) ? TN.storms_now.map((s) => ({ c: unit(s.lat, s.lon), need: s.km + v(k25.racetrack_length_km) / 2 })) : [];
+  if (cells.length) {
+    const inside = (q) => cells.find((s) => arcKm(q, s.c) < s.need - 1);
+    centers = centers.map((c0, ti) => {
+      if (!inside(c0)) return c0;
+      const mem = req.filter((_, i) => track[i] === ti), ok = (q) => mem.every((r) => arcKm(q, r.vec) <= (r.glide ?? Infinity));
+      const e1 = norm(cross(c0, Math.abs(c0[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), e2 = cross(c0, e1);
+      for (let d = 25; d <= 1000; d += 25) for (let k = 0; k < 24; k++) {
+        const a = (k * Math.PI) / 12, u = d / R_KM, q = [0, 1, 2].map((i) => c0[i] * Math.cos(u) + Math.sin(u) * (e1[i] * Math.cos(a) + e2[i] * Math.sin(a)));
+        if (ok(q) && !inside(q)) { wxMoves.push({ track: ti, km: d, clear: true }); return q; }
+      }
+      wxMoves.push({ track: ti, km: 0, clear: false }); return c0;
     });
   }
   // tanker reach: a track farther from every base than a tanker can fly out and back in one sortie is pulled towards
@@ -1275,7 +1294,7 @@ export function runNight(scIn, inputs, opts = {}) {
     layers: on, route_variant: on.present_release && inputs.lanes ? 'lanes' : 'routes',
     perf: m0.summary, cycle: cyc0, models: models.map((m) => m.summary), quiet_mode: quietIdx,
     sr71_burn_kg_h: sr71BurnKgH(sc), tanker_tas_kmh: vT * 60,
-    glider: glid, boom, heat, crew, separation, reindeer, turn_check: turnCheck, corridor_shift: corridorShift, tracks_moved: tracksMoved, tracks_pulled: tracksPulled,
+    glider: glid, boom, heat, crew, separation, reindeer, turn_check: turnCheck, corridor_shift: corridorShift, tracks_moved: tracksMoved, weather_moves: wxMoves.map((m) => ({ ...m, name: trackInfo[m.track].name, lat: trackInfo[m.track].lat, lon: trackInfo[m.track].lon, first: Math.min(...req.filter((_, i) => track[i] === m.track).map((r) => r.t_contact)) })), tracks_pulled: tracksPulled,
     bases: basesOut, support,
     tracks: trackInfo.map(({ vec, ...t }) => t),
     sectors: sectors.map((s, i) => ({ id: i, jet: s.jet, group: s.group, off: s.off, n0: s.n0, n1: s.n1, base_dep: s.base_dep, base_arr: s.base_arr, window_end: s.window_end, reserve_min: s.reserve_min,

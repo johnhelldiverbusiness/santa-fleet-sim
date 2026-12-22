@@ -58,16 +58,16 @@ describe('ledger and feed on the full night', () => {
     for (const e of F.filter((x) => x.kind === 'sector')) expect(L.sectorDeliveredBy(e.sector, e.t)).toBeCloseTo(e.homes, 6);
   });
   it('the feed uses only the fixed templates, in time order, with valid levels and real objects', () => {
-    const T = [/^SLEIGH \d+ LAUNCHED FROM \S+, SECTOR \d+$/, /^\d+ AIRCRAFT LAUNCHED FROM \S+ \(\d\d:\d\dZ–\d\d:\d\dZ\)$/,
+    const T = [/^SLEIGH \d+ AIRBORNE \S+, SECTOR \d+$/, /^\d+ AIRCRAFT LAUNCHED FROM \S+ \(\d\d:\d\dZ–\d\d:\d\dZ\)$/,
       /^MISTLETOE \d\d+ ON STATION, TRACK \S+$/, /^\d+ TANKERS ON STATION \(\d\d:\d\dZ–\d\d:\d\dZ\)$/,
       /^SLEIGH \d+ REFUELING WITH MISTLETOE \d\d+$/, /^SLEIGH \d+ REFUEL COMPLETE, \d+\.\d T TRANSFERRED$/,
-      /^SECTOR \d+ COMPLETE, [\d,]+ HOMES$/, /^SLEIGH \d+ ENGINE FAULT, RETURNING TO \S+$/,
-      /^SLEIGH \d+ \(SPARE\) LAUNCHED TO COVER SECTOR \d+$/, /^\d+ SPARES LAUNCHED/, /^MILESTONE: [\d,]+ HOMES DELIVERED$/,
-      /^FIRST PRESENT DELIVERED/, /^LAST PRESENT DELIVERED, [\d,]+ HOMES IN ALL$/, /^SECTOR \d+: [\d,]+ HOMES MISSED THEIR WINDOW$/,
-      /^STORM FORECAST FOR \S+ AT \d\d:\d\dZ$/, /^\S+ CLOSED: (STORM|BY ORDER)\. (\d+ AIRCRAFT DIVERTING|REOPENS \d\d:\d\dZ)$/, /^\S+ REOPENED$/,
+      /^SECTOR \d+ COMPLETE, [\d,]+ HOMES$/, /^SLEIGH \d+ ENGINE FAULT, RTB \S+$/,
+      /^SLEIGH \d+ \(SPARE\) AIRBORNE, SECTOR \d+$/, /^\d+ SPARES LAUNCHED/, /^MILESTONE: [\d,]+ HOMES DELIVERED$/,
+      /^FIRST PRESENT DELIVERED/, /^LAST PRESENT DELIVERED, [\d,]+ HOMES$/, /^SECTOR \d+: [\d,]+ HOMES MISSED$/,
+      /^STORM FORECAST FOR \S+ AT \d\d:\d\dZ$/, /^\S+ CLOSED: (STORM|BY ORDER)\. (\d+ DIVERTING|REOPENS \d\d:\d\dZ)$/, /^\S+ REOPENED$/,
       /^SECTOR \d+ JET HELD AT \S+: BASE CLOSED$/, /^\d+ JETS HELD AT \S+: BASE CLOSED \(\d\d:\d\dZ–\d\d:\d\dZ\)$/, /^SECTOR \d+ BEHIND SCHEDULE, (\d+ H )?\d+ MIN$/,
-      /^SLEIGH \d+: CREW EJECTION \d+°[NS] \d+°[EW]\. GUARDIAN \d+ (CALLED|DIVERTED), ETA (\d+ H )?\d+ MIN$/, /^GUARDIAN \d+ (LAUNCHED|LEFT ITS ALERT ORBIT), [\d,]+ KM TO GO$/,
-      /^ALERT KC-25 LAUNCHED FROM \S+ TO TOP UP SLEIGH \d+, \d+\.\d T$/, /^GUARDIAN \d+ ON SCENE$/, /^GUARDIAN \d+: 2 CREW ABOARD, BOUND FOR \S+$/, /^MISTLETOE \d\d+ LAUNCHED FROM \S+, \S+ CLOSED$/, /^SLEIGH \d+ (TANKER LATE|RECALLED BY ORDER), RETURNING TO \S+$/];
+      /^SLEIGH \d+: CREW EJECTION \d+°[NS] \d+°[EW]\. GUARDIAN \d+ (CALLED|DIVERTED), ETA (\d+ H )?\d+ MIN$/, /^GUARDIAN \d+ (LAUNCHED|OFF ORBIT), [\d,]+ KM TO GO$/,
+      /^ALERT KC-25 AIRBORNE \S+ FOR SLEIGH \d+, \d+\.\d T$/, /^GUARDIAN \d+ ON SCENE$/, /^GUARDIAN \d+: 2 CREW ABOARD, RTB \S+$/, /^MISTLETOE \d\d+ AIRBORNE \S+, \S+ CLOSED$/, /^SLEIGH \d+ (TANKER LATE|RECALLED BY ORDER), RTB \S+$/];
     for (const e of F) {
       expect(T.some((r) => r.test(e.text)), e.text).toBe(true);
       expect(['info', 'caution', 'warning']).toContain(e.level);

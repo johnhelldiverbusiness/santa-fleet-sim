@@ -199,8 +199,8 @@ body.reduce-motion *, body.reduce-motion + #tube { animation: none !important; }
 #boot pre { white-space: pre; }
 #boot pre.cur::after { content: "_"; animation: blink 0.53s steps(1) infinite; }
 /* the program box: one thin frame, the name, one status line */
-#boot-box { position: absolute; left: 50%; top: 50%; width: 336px; height: 168px; margin: -84px 0 0 -168px; border: 1px solid var(--lgrey); padding: 0 16px; display: flex; flex-direction: column; }
-#boot-box .bb-class { margin: 0 -16px 28px; padding: 0 16px; background: var(--lgrey); color: #000; text-shadow: none; }
+#boot-box { position: absolute; left: 50%; top: 50%; width: 336px; height: 210px; margin: -105px 0 0 -168px; border: 1px solid var(--lgrey); padding: 0 16px; display: flex; flex-direction: column; }
+#boot-box .bb-class { margin: 0 -16px 20px; padding: 0 16px; background: var(--lgrey); color: #000; text-shadow: none; }
 #boot-box .bb-name { font-size: 28px; line-height: 28px; color: var(--white); }
 #boot-box .bb-row { display: flex; justify-content: space-between; margin-top: 14px; }
 #boot-status { margin: auto -16px 0; padding: 0 16px; border-top: 1px solid var(--lgrey); height: 15px; }

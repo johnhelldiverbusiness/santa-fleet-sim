@@ -1,7 +1,7 @@
 // The War Room board, message traffic and launch authorization read the simulated night and nothing else.
 import { describe, it, expect, beforeAll } from 'vitest';
 import { runNight } from '../../web/js/sim/engine.js';
-import { sleighcon, boardLines, baseLines, buildTraffic, messageLines, checklist, authCodes, dtg, WIDTH } from '../../web/js/ops.js';
+import { lertcon, boardLines, baseLines, buildTraffic, messageLines, checklist, authCodes, dtg, WIDTH } from '../../web/js/ops.js';
 import { nodeInputs, scenario, withLayers } from './node_inputs.js';
 
 import { realTime } from '../../web/js/timewindow.js';
@@ -27,14 +27,14 @@ describe('war room', () => {
   it('writes military date-time groups in Zulu, across midnight', () => {
     expect(dtg('2026-12-24T00:00:00Z', 1260)).toBe('242100Z DEC 26'); expect(dtg('2026-12-24T00:00:00Z', 1445)).toBe('250005Z DEC 26');
   });
-  it('SLEIGHCON follows the night: normal, forecast, base closed, crew down', () => {
+  it('LERTCON follows the night: normal, forecast, base closed, crew down', () => {
     const first = Math.min(...E.closures.map((c) => c.known), ...E.failures.map((f) => f.t));
-    expect(sleighcon(E, first - 1).level).toBe(5);
-    const c = [...E.closures].sort((a, b) => a.known - b.known)[0]; expect(sleighcon(E, c.known).level).toBe(4);
-    for (const x of E.closures) expect(sleighcon(E, x.t0 + 1).level).toBeLessThanOrEqual(3);
-    for (const r of E.rescues) { expect(sleighcon(E, r.t + 1).level).toBe(2); expect(sleighcon(E, r.t_pickup + 1).level).toBeGreaterThan(2); }
+    expect(lertcon(E, first - 1).level).toBe(5);
+    const c = [...E.closures].sort((a, b) => a.known - b.known)[0]; expect(lertcon(E, c.known).level).toBe(4);
+    for (const x of E.closures) expect(lertcon(E, x.t0 + 1).level).toBeLessThanOrEqual(3);
+    for (const r of E.rescues) { expect(lertcon(E, r.t + 1).level).toBe(2); expect(lertcon(E, r.t_pickup + 1).level).toBeGreaterThan(2); }
     const bad = { ...E, failures: [{ ...E.failures[0], missed_homes: 1200 }] };
-    expect(sleighcon(bad, E.sectors[E.failures[0].sector].window_end + 1)).toEqual({ level: 1, why: '1,200 HOMES MISSED' });
+    expect(lertcon(bad, E.sectors[E.failures[0].sector].window_end + 1)).toEqual({ level: 1, why: '1,200 HOMES MISSED' });
   });
   it('lists every base once, closed ones first, and fits its columns', () => {
     const c = E.closures[0], B = baseLines(E, c.t0 + 1);

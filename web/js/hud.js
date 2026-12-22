@@ -118,6 +118,7 @@ export function createHud(ctx) {
       list.insertAdjacentHTML('beforeend', add.map((e, k) => li(e, st.shown + k, !calm())).join(''));
       while (list.children.length > MAX) list.firstChild.remove();
       if (ctx.playing()) {
+        ctx.onFeed?.(add);
         const worst = add.some((e) => e.level === 'warning') ? 'warning' : add.some((e) => e.level === 'caution') ? 'caution' : null;
         if (worst) sound[worst](); else if (add.some((e) => e.kind === 'station' || e.kind === 'launch')) sound.ping();
       }
@@ -131,7 +132,7 @@ export function createHud(ctx) {
   // ---- clock: Zulu, plus the inhabited zone nearest local midnight
   function renderClock(t) {
     $('m-clock').textContent = `ZULU ${zulu(base, t, { seconds: !!ctx.live?.() })}${ctx.live?.() ? ' LIVE' : ''}`;
-    if (st.ledger) $('m-done').innerHTML = `HOMES DELIVERED <b>${fmt.int(st.ledger.deliveredBy(t))}</b>`;
+    if (st.ledger) $('m-done').innerHTML = `HOMES<span class="long"> DELIVERED</span> <b>${fmt.int(st.ledger.deliveredBy(t))}</b>`;
   }
 
   // ---- camera modes
@@ -219,10 +220,12 @@ export function createHud(ctx) {
   // ---- radar: real aircraft within 1,500 km of the selected one; a 96 x 96 EGA display (no gradients, no alpha)
   const rcv = $('radar'), rx = rcv.getContext('2d');
   rcv.width = rcv.height = 96;
-  const RANGE_KM = 1500;
+  const RANGE_KM = 1500, rwrap = $('radar-wrap');
+  // the scope is redrawn at the size of its window, so its dots stay whole pixels
+  const radarPx = () => (rwrap.style.height ? Math.max(48, Math.min(parseFloat(rwrap.style.width), parseFloat(rwrap.style.height) - 14) - 2) & ~1 : 96);
   function renderRadar(now) {
     const F = ctx.fleet(), s = ctx.selected(); if (!F) return;
-    const W = 96, C = 48, Rr = 46;
+    const W = radarPx(), C = W / 2, Rr = C - 2; if (rcv.width !== W) { rcv.width = rcv.height = W; rcv.style.width = rcv.style.height = `${W}px`; }
     rx.fillStyle = ink('black'); rx.fillRect(0, 0, W, W);
     const px = (x, y, c) => { rx.fillStyle = c; rx.fillRect(Math.round(x), Math.round(y), 1, 1); };
     for (const r of [Rr / 3, (2 * Rr) / 3, Rr]) for (let a = 0; a < 360; a += 360 / (r * 6)) px(C + r * Math.cos((a * Math.PI) / 180), C + r * Math.sin((a * Math.PI) / 180), ink(COLOR ? 'green' : 'dgrey'));
@@ -235,6 +238,7 @@ export function createHud(ctx) {
       centre = posOf(tgt, ctx.simMin());
       label = s.kind === 'jet' ? callSign.jet(s.obj.id) : s.kind === 'tanker' ? callSign.tanker(s.obj.id) : s.kind === 'base' ? s.obj.code : callSign.spare(ctx.E(), tgt.id);
     }
+    if (s?.kind === 'traffic') { centre = latLonToXYZ(s.obj.lat, s.obj.lon, 1); label = s.obj.a[0] || 'CIVIL'; }
     if (!centre) { $('radar-cap').textContent = 'NO TRACK'; return; }
     const c = new THREE.Vector3(...centre).normalize();
     const north = new THREE.Vector3(0, 1, 0).sub(c.clone().multiplyScalar(c.y)).normalize();
@@ -251,6 +255,9 @@ export function createHud(ctx) {
         rx.fillStyle = behind < 1.2 ? bright : dim; rx.fillRect(Math.round(x - size / 2), Math.round(y - size / 2), size, size); n++;
       });
     };
+    const own = n, real = ctx.traffic?.() || [], cc = Math.cos(RANGE_KM / 6371), P = [], L = [];
+    for (const x of real) { const p = latLonToXYZ(x.lat, x.lon, 1); if (p[0] * c.x + p[1] * c.y + p[2] * c.z > cc) { P.push(...p); L.push(x); } }
+    plot(P, L, ink('dgrey'), ink('dgrey'), 1); n = own; // civil traffic: dots, not counted
     plot(F.positions.bases, F.bases, ink(COLOR ? 'yellow' : 'lgrey'), ink(COLOR ? 'brown' : 'dgrey'), 3);
     plot(F.positions.tankers, F.tankers, ink(COLOR ? 'lcyan' : 'lgrey'), ink(COLOR ? 'cyan' : 'dgrey'), 2);
     plot(F.positions.jets, F.jets, ink('white'), ink('lgrey'), 2);
@@ -288,10 +295,13 @@ export function createHud(ctx) {
       const nodeHomes = fleet.nodeHomes?.() || E.plan.homes;
       st.ledger = buildLedger(E, nodeHomes);
       st.feed = buildFeed(E, st.ledger, { zones: data.meta.zones });
+      const extra = ctx.extra?.() || []; if (extra.length) st.feed = [...st.feed, ...extra].sort((a, b) => a.t - b.t);
       st.shown = -1;
       window.__hud = { feed: st.feed, ledger: st.ledger, setCam, jump, state: st };
       if (st.cam === 'refuel') st.refuel = pickRefuel();
     },
+    // something noticed just now (real traffic close by): into the feed at its own time
+    note(e) { const i = upTo(e.t); st.feed.splice(i, 0, e); if (i < st.shown) st.shown = -1; },
     update(t) { renderClock(t); renderFeed(t); },
     clockOnly(t) { renderClock(t); },
     ledger: () => st.ledger, feed: () => st.feed,

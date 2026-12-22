@@ -8,7 +8,7 @@ A physics-grounded mission-planning tool that happens to be about Santa. Every t
 - `scenario.json` — all tunables
 - `ASSUMPTIONS.md` — each assumption, value, source, low/high range, sensitivity
 - `pipeline/` — Python data step (population, age, time zones → homes per cell)
-- `web/` — the app (plain ES modules, Three.js in `web/vendor/three`, no build step, no internet needed)
+- `web/` — the app (plain ES modules, Three.js in `web/vendor/three`, no build step; internet only for the real-world data)
 - `tests/` — pytest (`tests/*.py`) and Vitest (`tests/js/*.test.js`)
 - `data/raw/` — downloaded source data (not committed); `data/processed/` — intermediate outputs
 
@@ -77,7 +77,7 @@ open http://localhost:8765/web/
    - The whole page is one EGA text screen: 8x14 IBM characters, 16 colors, scanlines and dot mask over everything.
      Two looks, switched in SETUP or with `STYLE COLOR` / `STYLE MILITARY`: military (the default) is grey on black with
      an outline map, where yellow is a caution and red needs action; color is the full 16-color EGA picture.
-   - **War Room board** (WAR ROOM in the top row, key B or `BOARD`): flat map with military symbols and track numbers, base readiness, SLEIGHCON 5
+   - **War Room board** (WAR ROOM in the top row, key B or `BOARD`): flat map with military symbols and track numbers, base readiness, LERTCON 5
      to 1 worked out from the night, alerts that wait for `ACK`, and a zoom to the rescue when a crew ejects.
    - **Message traffic** (key M or `TRAFFIC`): every closure, fault, ejection, rescue and order as a formatted message.
    - **Launch authorization** after the program box: checklist and two codes from the card. It cannot be skipped, and
@@ -86,9 +86,9 @@ open http://localhost:8765/web/
      the real clock, in Zulu with seconds and LIVE next to it. Moving, stopping or speeding up the clock leaves it; `LIVE`
      goes back. `?now=2026-12-25T01:00Z` previews it on any day.
      Ten pages on **F1-F10** (globe, tonight, feed, fleet, events, logistics, realism, tracker, checks, setup).
-   - **Start-up**: a terminal logon (it fills itself in), then a system log of the real files being loaded with their
-     sizes and counts, then a small program box for about a second, then the program. Any key skips it. The log shows
-     on every load, except right after a style change or with reduced motion. `?boot=0` leaves it out, `?boot=1`
+   - **Start-up**: NORAD banner and warnings, a terminal logon (it fills itself in), then a system log of the real files being loaded with their
+     sizes and counts, then a small program box for about a second, then the program. Esc, Enter or Space skips it. The log shows
+     on every load, except right after a style change; Calm only stops the typing. `?boot=0` leaves it out, `?boot=1`
      always shows it; SETUP can show it again.
    - **Command line**: type `HELP`. Examples: `GOTO SLEIGH 214`, `TRACK LISBON`, `STATUS FOB-MEX-1`, `TIME 25 02:00`,
      `CLOSE FOB-MEX-1 6`, `CANCEL`, `SHOW HEAT`, `MONITOR AMBER`.
@@ -98,3 +98,25 @@ open http://localhost:8765/web/
    - Monte Carlo and layer results are kept in the browser between visits and recalculated when code, data or scenario change.
    - The mission summary prints as a dot-matrix page.
    Details: ASSUMPTIONS.md, "Tonight's events and the 80s pass".
+
+## Random nights, real-world data and windows
+
+- **Nights** differ on each visit. Screen 5 shows the number; `NIGHT 214` plays that one, `NIGHT NEW` draws another,
+  `?seed=214` opens it. On 24 and 25 December bases close on actual weather instead.
+- **Weather** (key W): satellite rain and snow and aviation hazard areas on the globe; storm systems, base weather with a
+  24-hour outlook, cyclones, volcanoes, floods, earthquakes and US warnings on the screen. Click a line to go there.
+- **Air traffic** (key A): real aircraft, on the globe and listed; click one for its call sign, level and speed.
+  `HIDE RAIN`, `HIDE HAZARDS`, `HIDE TRAFFIC`, or `?live=0` for none. Sources and limits: `ASSUMPTIONS.md` A51.
+- **Windows**: drag a title to move, an edge or corner to resize, double-click a title to put it back. The side panel,
+  the War Room base list and the command window resize at their inner edge. `WINDOWS` puts everything back.
+
+## NORAD features
+
+The setting is fiction; this project is not connected to NORAD. Details: `ASSUMPTIONS.md` A52-A54.
+
+- `HOME LISBON`: countdown on the globe and alerts for your town (kept in this browser only). `HOME OFF` clears it.
+- `REPLAY`: the night in 60 seconds, then the morning report. `REPORT` (screen 15) prints on one page.
+- `WALL`: full-screen display that changes screen every 20 seconds; any key ends it. `RADIO`: alerts read aloud by a voice on this computer.
+- Real storms move tanker tracks, fighters escort SLEIGH 01 over North America, and tankers close to real aircraft raise a TRAFFIC alert.
+- **Phone**: `.venv/bin/python serve.py --lan` prints an address for phones on the same Wi-Fi. Anyone on that network can then open the
+  page, its data and `scenario.json`, and nothing else. Without `--lan` only this computer can.

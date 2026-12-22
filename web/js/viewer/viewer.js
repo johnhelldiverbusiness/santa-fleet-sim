@@ -10,6 +10,7 @@ import { tasFromMach } from '../atmos.js';
 import { jetModel } from '../sim/physics.js';
 import { fmtBig } from '../units.js';
 import { getJSON } from '../net.js';
+import { initWindows } from '../windows.js';
 
 const $ = (id) => document.getElementById(id);
 const v = (o) => o.value;
@@ -34,7 +35,7 @@ let renderer, crt, scene, camera, controls, apron, refuel, mode = 'apron';
 const models = {}, labels = [];
 
 async function main() {
-  initScreen(); keepCP437(document.body); setMonitor(localStorage.getItem('osn.monitor') || 'ega');
+  initScreen(); initWindows(); keepCP437(document.body); setMonitor(localStorage.getItem('osn.monitor') || 'ega');
   const pref = (k) => localStorage.getItem(`osn.${k}`);
   document.body.classList.toggle('glow', pref('glow') !== '0');
   document.body.classList.toggle('reduce-motion', pref('calm') === '1');
@@ -248,32 +249,26 @@ function specs(t) {
   switch (t) {
     case 'sr72s': {
       const tas = jm.v * 3.6, rangeKm = ((v(f.usable_fuel_kg) - jm.bingo) / jm.burn) * jm.v / 1000;
-      return { job: 'Flies a sector of homes at Mach 6, releasing guided present gliders; refuels from KC-25s every few thousand km.',
+      return { job: 'Delivery, Mach 6.',
         speed: `Mach ${v(f.cruise_mach)} at ${m_ft(v(f.cruise_alt_m))}: ${kmh_mph(tas)}`, range: `${km_mi(rangeKm)} between refuels (cruise, tank to bingo)`,
-        crew: `${v(f.crew)} elves (pilot and drop-systems officer)`, why: 'Chined, flat-bottomed cranked delta; one wide belly inlet with a movable ramp feeds the turbine-based combined-cycle engines; grey ceramic nose and leading edges take the Mach 6 heat; two tails canted inward; the receptacle has a sliding cover and the gliders drop from a small belly bay.' };
+        crew: `${v(f.crew)}` };
     }
-    case 'kc25': return { job: 'Holds racetrack patterns along the routes and passes special fuel to SR-72S jets (and support aircraft) through one boom.',
+    case 'kc25': return { job: 'Tanker, boom.',
       speed: `Mach ${v(k.cruise_mach)} at ${m_ft(v(k.cruise_alt_m))}: ${kmh_mph(tasFromMach(v(k.cruise_mach), v(k.cruise_alt_m)) * 3.6)}`,
-      range: `${v(k.endurance_h)} h endurance, ${t_lb(v(k.transferable_fuel_kg))} to give`, crew: `${v(cr.tanker_crew)} elves`,
-      why: 'Tailless flying wing, 35° sweep; every sawtooth trailing-edge segment parallel to a leading edge; four buried engines with S-shaped inlets on top and flat exhausts in channels; split drag rudders at the tips instead of a fin; the boom folds into a belly bay with doors and is flown by camera (no operator window).' };
-    case 'e25': return { job: 'Tracks every aircraft in its region, assigns altitudes, sends jets to tankers, reroutes around weather; one shared picture for NORAD.',
+      range: `${v(k.endurance_h)} h endurance, ${t_lb(v(k.transferable_fuel_kg))} to give`, crew: `${v(cr.tanker_crew)}`, };
+    case 'e25': return { job: 'Command and control.',
       speed: kmh_mph(v(s.e25.cruise_kmh)), range: `${v(s.e25.on_station_h)} h on station, ${v(s.e25.unrefuelled_h)} h without refueling`,
-      crew: `${v(s.e25.flight_crew)} flight + ${v(s.e25.mission_crew)} mission elves`, why: 'Radar panels built into the leading edges instead of a rotating dish, which would wreck its stealth.' };
-    case 'rq24': return { job: 'Flies ahead of the midnight band measuring winds, turbulence, icing and storms; checks tanker areas before the tankers arrive.',
-      speed: `${kmh_mph(v(s.rq24.cruise_kmh))} at ${m_ft(v(s.rq24.alt_m))}`, range: `${v(s.rq24.endurance_h)} h`, crew: `Uncrewed, ${v(s.rq24.operators_per_drone)} operators on the ground`,
-      why: 'Long thin straight wing like a Global Hawk for endurance; V-tail and one engine on top at the back; radome nose with a laser wind sensor; air-data probes at the wingtips.' };
-    case 'tinsel': return { job: 'A private relay network linking every aircraft, base and the North Pole without public satellites.',
-      speed: 'Slow (station-keeping)', range: `Weeks aloft at ${m_ft(v(s.tinsel.alt_m))}, links ${fmtBig(v(s.tinsel.link_radius_km))} km`, crew: 'Uncrewed',
-      why: 'All wing, no body: solar cells across the top, 8 props on the leading edge, two pods with skids; the light wing flexes upward in flight (like the Airbus Zephyr), so it stays up for weeks.' };
-    case 'c26': return { job: 'Moves fuel, parts, equipment, food and crews to the forward bases before Christmas Eve; emergency top-ups during the night.',
-      speed: kmh_mph(v(s.c26.cruise_kmh)), range: `${t_lb(v(s.c26.payload_kg))} of cargo, ${m_ft(v(s.c26.runway_m))} of runway`, crew: `${v(sc.logistics.people.c26_crew)} elves`,
-      why: 'Blended wing body for cargo room and efficiency; three engines on top at the back, clear of snow and gravel and hidden from below; twin tails at the corners; wide rear ramp; rough-field gear, or skis for ice runways (like the LC-130).' };
-    case 'hh28': return { job: 'Picks up any crew that ejects, over oceans and polar ice, and flies medical evacuations.',
-      speed: kmh_mph(v(s.hh28.cruise_kmh)), range: `Anywhere on a route within ${v(s.hh28.response_h)} h; longer with air refueling`, crew: `${v(s.hh28.crew)} elves`,
-      why: `Tiltrotor like the V-22 with ${v(sc.viewer.hh28.rotor_m)} m rotors: nacelles tilt up to land anywhere, forward to cruise; nose refueling probe, hoist over the door, infrared sensor ball under the nose, a small medical bay; hi-vis panels only during a rescue.` };
-    case 'c27': return { job: 'Moves elf crews between bases for second duties and brings spare crews to wherever a jet needs one.',
-      speed: kmh_mph(v(s.c27.cruise_kmh)), range: `${km_mi(v(s.c27.range_km))}, ${v(s.c27.seats)} seats`, crew: `${v(s.c27.crew)} elves`,
-      why: 'Quiet business jet: engines on the rear fuselage, T-tail, big flaps and sturdy gear for short, rough runways.' };
+      crew: `${v(s.e25.flight_crew)} flight + ${v(s.e25.mission_crew)} mission` };
+    case 'rq24': return { job: 'Weather scout.',
+      speed: `${kmh_mph(v(s.rq24.cruise_kmh))} at ${m_ft(v(s.rq24.alt_m))}`, range: `${v(s.rq24.endurance_h)} h`, crew: `${v(s.rq24.operators_per_drone)} operators`, };
+    case 'tinsel': return { job: 'Data relay.',
+      speed: 'Slow (station-keeping)', range: `Weeks aloft at ${m_ft(v(s.tinsel.alt_m))}, links ${fmtBig(v(s.tinsel.link_radius_km))} km`, crew: 'Uncrewed', };
+    case 'c26': return { job: 'Heavy lift.',
+      speed: kmh_mph(v(s.c26.cruise_kmh)), range: `${t_lb(v(s.c26.payload_kg))} of cargo, ${m_ft(v(s.c26.runway_m))} of runway`, crew: `${v(sc.logistics.people.c26_crew)}`, };
+    case 'hh28': return { job: 'Rescue.',
+      speed: kmh_mph(v(s.hh28.cruise_kmh)), range: `Anywhere on a route within ${v(s.hh28.response_h)} h; longer with air refueling`, crew: `${v(s.hh28.crew)}`, };
+    case 'c27': return { job: 'Crew shuttle.',
+      speed: kmh_mph(v(s.c27.cruise_kmh)), range: `${km_mi(v(s.c27.range_km))}, ${v(s.c27.seats)} seats`, crew: `${v(s.c27.crew)}`, };
   }
 }
 let focused = null, tiltNow = 90, tiltWant = 90;
@@ -290,7 +285,6 @@ function renderCards() {
         <tr><td>Range</td><td>${R(sp.range)}</td></tr>
         <tr><td>Crew</td><td>${R(sp.crew)}</td></tr>
       </tbody></table>
-      <p class="hint">${sp.why}</p>
     </article>`;
   }).join('');
   $('cards').querySelectorAll('.card').forEach((c) => {
